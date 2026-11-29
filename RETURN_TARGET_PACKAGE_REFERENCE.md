@@ -239,13 +239,18 @@ The current direct Runtime dependencies are PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.
 The canonical consumer workflow is:
 
 ```text
-Host input
+Host target
 → ReturnTargetServiceInterface / canonical HmacReturnTargetService
-→ canonical acceptance / optional Host restriction
-→ token issue or verify
+→ issue(target): canonical acceptance / optional Host restriction
+→ opaque token / normal null rejection
+→ Host-owned token transport
+→ verify(token): token checks, expiry, and current acceptance / optional Host restriction
 → VerifiedReturnTargetDTO / normal null rejection
 → Host-owned redirect decision and execution
 ```
+
+`issue()` returns a token or `null`, and `verify()` returns a `VerifiedReturnTargetDTO`
+or `null`. `accepts()` returns `bool` for a check that issues no token.
 
 The Host constructs and supplies the public `KeyProviderInterface`, the `ClockInterface` implementation, and the optional `ReturnTargetRestrictionPolicyInterface`. The Host also owns key loading, HTTP, router, session, authentication, authorization, fallback destinations, and redirect execution. The canonical package implementation owns target validation and token verification; it never executes a redirect.
 
