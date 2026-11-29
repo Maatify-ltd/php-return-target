@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Published Artifact Verification, as described in docs/guides/PUBLISHED_ARTIFACT_VERIFICATION.md.
 # Installs the exact published version into a fresh, isolated Composer root and proves that
-# Composer installed the dist artifact for the qualified tag and that its content matches the tag.
+# Composer installed the dist artifact for the qualified tag, that its content matches the tag, and
+# that the archives of the qualified SHA meet the qualification contract recorded at that SHA.
 set -euo pipefail
 
 package=maatify/php-return-target
@@ -28,6 +29,12 @@ case "$version" in
     *-rc.*) stability_flag=@RC ;;
     *) stability_flag= ;;
 esac
+
+# Read Git objects and references as they are, as the historical verifier does: no inherited
+# repository context and no replacement objects.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_REPLACE_REF_BASE
+export GIT_NO_REPLACE_OBJECTS=1
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo="$(git -C "$script_dir" rev-parse --show-toplevel)" || fail "$script_dir is not inside a Git checkout"
@@ -59,10 +66,12 @@ JSON
 # Start Composer from an empty environment, so inherited variables such as COMPOSER,
 # COMPOSER_VENDOR_DIR, COMPOSER_AUTH, or proxy settings cannot change the manifest, the install
 # path, repository resolution, or the install mode. Only PATH and isolated directories are passed.
+isolated() {
+    env -i PATH="$PATH" HOME="$work/home" GIT_NO_REPLACE_OBJECTS=1 \
+        COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" "$@"
+}
 composer_isolated() {
-    env -i PATH="$PATH" HOME="$work/home" \
-        COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" \
-        composer --no-plugins --no-scripts --no-interaction --working-dir="$work/consumer" "$@"
+    isolated composer --no-plugins --no-scripts --no-interaction --working-dir="$work/consumer" "$@"
 }
 
 printf '[published-artifact] package %s, version %s, qualified SHA %s\n' "$package" "$version" "$sha"
@@ -84,7 +93,7 @@ composer_isolated require "$package:$version$stability_flag" --prefer-install=di
 
 php "$script_dir/check-published-artifact-evidence.php" \
     "$work/metadata.json" "$work/consumer/vendor/composer/installed.json" "$work/consumer/composer.lock" \
-    "$package" "$version" "$sha"
+    "$package" "$version" "$sha" "$work/consumer/vendor/$package"
 
 installed="$work/consumer/vendor/$package"
 diff -qr "$work/expected" "$installed" || fail "installed content differs from the archive of $sha"
@@ -106,4 +115,23 @@ done < <(git -C "$repo" ls-tree -r --name-only "$sha" -- src)
 
 printf '[published-artifact] installed content matches the archive of %s (%s files)\n' \
     "$sha" "$(find "$installed" -type f | wc -l | tr -d ' ')"
+# The installed bytes equal the archive of $sha, so the qualification contract recorded at $sha
+# applies to them. Run that SHA's own release artifact verifier from a clean clone, so each release
+# is held to its own contract rather than to the one in this checkout.
+qualified="$work/qualified"
+git init --quiet "$qualified"
+git -C "$qualified" fetch --quiet --no-tags "$repo" "$sha"
+git -C "$qualified" checkout --quiet --detach "$sha"
+[[ -f "$qualified/scripts/ci/verify-release-artifact.sh" ]] \
+    || fail "$sha records no scripts/ci/verify-release-artifact.sh qualification verifier"
+# 1.0.0-rc.3 predates the target argument: its verifier names its own target.
+if [[ "$version" == 1.0.0-rc.3 ]]; then
+    verifier_args=("$sha")
+else
+    verifier_args=("$version" "$sha")
+fi
+(cd "$qualified" && isolated bash scripts/ci/verify-release-artifact.sh "${verifier_args[@]}") \
+    || fail "the archives of $sha do not meet the qualification contract recorded at $sha"
+printf '[published-artifact] the archives of %s meet the qualification contract recorded at %s\n' "$sha" "$sha"
+
 printf '[published-artifact] PASS: %s %s installed from dist at %s\n' "$package" "$version" "$sha"

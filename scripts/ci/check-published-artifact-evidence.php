@@ -6,15 +6,16 @@ declare(strict_types=1);
  * Checks the Composer evidence for Published Artifact Verification: the channel metadata for the
  * exact version, and the package Composer actually installed. It fails closed when the metadata
  * exposes no dist, when Composer installed from source, or when any reference differs from the
- * qualified SHA. See docs/guides/PUBLISHED_ARTIFACT_VERIFICATION.md.
+ * qualified SHA. Missing, empty, or conflicting evidence fails. See
+ * docs/guides/PUBLISHED_ARTIFACT_VERIFICATION.md.
  */
 
-if (count($argv) !== 7) {
-    fwrite(STDERR, "Usage: check-published-artifact-evidence.php <metadata.json> <installed.json> <composer.lock> <package> <version> <sha>\n");
+if (count($argv) !== 8) {
+    fwrite(STDERR, "Usage: check-published-artifact-evidence.php <metadata.json> <installed.json> <composer.lock> <package> <version> <sha> <inspected-dir>\n");
     exit(2);
 }
 
-[, $metadataPath, $installedPath, $lockPath, $package, $version, $sha] = $argv;
+[, $metadataPath, $installedPath, $lockPath, $package, $version, $sha, $inspectedDir] = $argv;
 
 function fail(string $message): never
 {
@@ -75,7 +76,8 @@ function origin(array $entry, string $kind): ?array
     $url = is_array($origin) ? ($origin['url'] ?? null) : null;
     $reference = is_array($origin) ? ($origin['reference'] ?? null) : null;
 
-    if (!is_string($type) || !is_string($url) || !is_string($reference)) {
+    if (!is_string($type) || !is_string($url) || !is_string($reference)
+        || $type === '' || $url === '' || $reference === '') {
         fail("the $kind entry for the package is incomplete");
     }
 
@@ -121,6 +123,17 @@ if ($mode !== 'dist') {
     fail('Composer installed the package from ' . json_encode($mode) . ', not dist');
 }
 
+// The declared install path must be the directory whose content this verification compares.
+$installPath = $installed['install-path'] ?? null;
+if (!is_string($installPath) || $installPath === '') {
+    fail('vendor/composer/installed.json records no install path for the package');
+}
+$declaredDir = realpath(dirname($installedPath) . '/' . $installPath);
+$actualDir = realpath($inspectedDir);
+if ($declaredDir === false || $actualDir === false || $declaredDir !== $actualDir) {
+    fail('the install path ' . json_encode($installPath, JSON_UNESCAPED_SLASHES) . ' is not the inspected package directory');
+}
+
 $installedDist = origin($installed, 'dist');
 $installedSource = origin($installed, 'source');
 
@@ -134,6 +147,9 @@ if ($installedSource !== $metadataSource) {
 $lock = readJson($lockPath, 'composer.lock');
 $locked = packageEntry(is_array($lock['packages'] ?? null) ? $lock['packages'] : [], $package, 'composer.lock');
 
+if (!in_array($locked['version'] ?? null, $expectedVersions, true)) {
+    fail('composer.lock records version ' . json_encode($locked['version'] ?? null) . " instead of $version");
+}
 if (origin($locked, 'dist') !== $metadataDist || origin($locked, 'source') !== $metadataSource) {
     fail('composer.lock does not record the same dist and source as the channel metadata');
 }
@@ -142,7 +158,8 @@ echo '[published-artifact] evidence ', json_encode([
     'name' => $package,
     'version' => $installed['version'],
     'installation-source' => $mode,
-    'install-path' => $installed['install-path'] ?? null,
+    'install-path' => $installPath,
+    'inspected-path' => $actualDir,
     'dist' => $installedDist,
     'source' => $installedSource,
 ], JSON_UNESCAPED_SLASHES), "\n";

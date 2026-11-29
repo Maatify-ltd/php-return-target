@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Deterministic regressions for scripts/ci/verify-published-artifact.sh. A fixture `composer` on
 # PATH stands in for the channel, so the test needs no network, live documentation, or real tag.
+# The fixture release is a qualified candidate: its tree carries the release artifact verifier and
+# documents that meet that verifier's structural contract.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -20,21 +22,43 @@ control="$scratch/control"
 
 git init -q "$repo"
 mkdir -p "$repo/scripts/ci" "$repo/docs/guides" "$repo/examples" "$repo/src"
-cp "$script_dir/verify-published-artifact.sh" "$script_dir/check-published-artifact-evidence.php" "$repo/scripts/ci/"
-printf '{"name":"%s"}\n' "$package" > "$repo/composer.json"
+cp "$script_dir/verify-published-artifact.sh" "$script_dir/check-published-artifact-evidence.php" \
+    "$script_dir/verify-release-artifact.sh" "$script_dir/check-release-artifact-presentation.php" "$repo/scripts/ci/"
+printf '{"name":"%s","type":"library"}\n' "$package" > "$repo/composer.json"
 printf '<?php\n' > "$repo/src/Fixture.php"
-for file in README.md LICENSE CHANGELOG.md SECURITY.md RETURN_TARGET_PACKAGE_REFERENCE.md \
-    docs/guides/USAGE_GUIDE.md examples/basic_usage.php llms.txt; do
+for file in LICENSE RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php llms.txt; do
     printf 'fixture %s\n' "$file" > "$repo/$file"
 done
+cat > "$repo/README.md" <<MARKDOWN
+# PHP Return Target
+
+**Release artifact target — \`$version\` (Release Candidate)**
+
+At qualification, \`$version\` is unpublished.
+
+After publication, install this exact artifact through Packagist:
+
+\`\`\`shell
+composer require $package:$version@RC
+\`\`\`
+MARKDOWN
+printf '## [Unreleased]\n\n## [%s]\n' "$version" > "$repo/CHANGELOG.md"
+cat > "$repo/SECURITY.md" <<MARKDOWN
+## Current Support State
+
+Release artifact target: \`$version\` (Release Candidate).
+No Stable release or Stable support line exists.
+MARKDOWN
 git -C "$repo" add -A
 git -C "$repo" commit -qm 'Published fixture'
 base_sha="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" tag "v$version" "$base_sha"
 
 # The fixture composer reads its behaviour from files, because the verifier clears the environment.
-# It appends the environment of every call to env.log, separated by a marker line.
+# It appends the environment of every call to env.log, separated by a marker line, and hands
+# `archive`, which the release artifact verifier uses, to the real Composer.
 mkdir -p "$fake" "$control"
+command -v composer > "$control/real-composer"
 cat > "$fake/composer" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -43,6 +67,7 @@ control="$(cd "$(dirname "$0")/../control" && pwd -P)"
 working_dir= command=
 args=()
 for arg in "$@"; do
+    [[ "$arg" == archive ]] && exec env COMPOSER_DISABLE_NETWORK=1 "$(cat "$control/real-composer")" "$@"
     case "$arg" in
         --working-dir=*) working_dir="${arg#--working-dir=}" ;;
         --version) cat "$control/version"; exit 0 ;;
@@ -63,6 +88,7 @@ case "$command" in
         installed="$working_dir/vendor/maatify/php-return-target"
         mkdir -p "$working_dir/vendor/composer" "$installed"
         cp -R "$control/package/." "$installed/"
+        [[ ! -d "$control/vendor-extra" ]] || cp -R "$control/vendor-extra/." "$working_dir/vendor/"
         cp "$control/installed.json" "$working_dir/vendor/composer/installed.json"
         cp "$control/composer.lock" "$working_dir/composer.lock"
         ;;
@@ -78,7 +104,7 @@ use_release() {
     git -C "$repo" tag -f "v$version" "$sha" >/dev/null
     dist="{\"type\":\"zip\",\"url\":\"https://api.github.com/repos/Maatify-ltd/php-return-target/zipball/$sha\",\"reference\":\"$sha\"}"
     source="{\"type\":\"git\",\"url\":\"https://github.com/Maatify-ltd/php-return-target.git\",\"reference\":\"$sha\"}"
-    rm -rf "$control/package" "$control/env.log" "$control/consumer-composer.json"
+    rm -rf "$control/package" "$control/vendor-extra" "$control/env.log" "$control/consumer-composer.json"
     mkdir "$control/package"
     git -C "$repo" archive "$sha" | tar -xf - -C "$control/package"
     printf 'Composer version 2.99.0 fixture\n' > "$control/version"
@@ -113,8 +139,9 @@ expect_pass() {
         exit 1
     }
     [[ "$output" == *"[published-artifact] PASS: $package $version installed from dist at $base_sha"* \
-        && "$output" == *'[published-artifact] Composer version 2.99.0 fixture'* ]] || {
-        printf 'Missing PASS or Composer version line for %s:\n%s\n' "$description" "$output" >&2
+        && "$output" == *'[published-artifact] Composer version 2.99.0 fixture'* \
+        && "$output" == *"[published-artifact] the archives of $base_sha meet the qualification contract"* ]] || {
+        printf 'Missing PASS, Composer version, or qualification line for %s:\n%s\n' "$description" "$output" >&2
         exit 1
     }
     printf 'Passed: %s\n' "$description"
@@ -145,17 +172,25 @@ use_release "$base_sha"
     expect_pass 'Inherited Composer variables are cleared'
 )
 calls="$(grep -c '^--- call$' "$control/env.log")"
-[[ "$calls" -eq 5 ]] || { printf 'Expected 5 Composer calls, saw %s\n' "$calls" >&2; exit 1; }
+[[ "$calls" -eq 6 ]] || { printf 'Expected 6 Composer calls, saw %s\n' "$calls" >&2; exit 1; }
 if grep -Eiq '^(COMPOSER=|COMPOSER_VENDOR_DIR=|COMPOSER_AUTH=|COMPOSER_PREFER_LOWEST=|COMPOSER_MIRROR_PATH_REPOS=|COMPOSER_ROOT_VERSION=|https_proxy=)' \
     "$control/env.log"; then
     printf 'Inherited Composer variables reached Composer:\n' >&2
     cat "$control/env.log" >&2
     exit 1
 fi
-[[ "$(grep -c '^COMPOSER_HOME=' "$control/env.log")" -eq 5 && "$(grep -c '^COMPOSER_CACHE_DIR=' "$control/env.log")" -eq 5 ]]
+[[ "$(grep -c '^COMPOSER_HOME=' "$control/env.log")" -eq 6 && "$(grep -c '^COMPOSER_CACHE_DIR=' "$control/env.log")" -eq 6 ]]
 grep -q '"preferred-install": "dist"' "$control/consumer-composer.json"
 grep -q '"packagist.org": false' "$control/consumer-composer.json"
-printf 'Checked: all 5 Composer calls received only the isolated environment and the controlled root\n'
+printf 'Checked: all 6 Composer calls received only the isolated environment and the controlled root\n'
+
+# Inherited Git repository context must not redirect the tag or archive lookups.
+use_release "$base_sha"
+git init -q "$scratch/other-repo"
+(
+    export GIT_DIR="$scratch/other-repo/.git" GIT_WORK_TREE="$scratch/other-repo"
+    expect_pass 'Inherited Git repository variables are cleared'
+)
 
 use_release "$base_sha"
 sed -i.bak 's/"installation-source":"dist"/"installation-source":"source"/' "$control/installed.json"
@@ -200,6 +235,42 @@ sed -i.bak 's/zipball/tarball/' "$control/composer.lock"
 expect_failure 'Lock file records another dist' 'composer.lock does not record the same dist' "$version" "$base_sha"
 
 use_release "$base_sha"
+sed -i.bak 's/,"install-path":"[^"]*"//' "$control/installed.json"
+expect_failure 'Installed metadata without an install path' 'records no install path for the package' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak 's#"install-path":"[^"]*"#"install-path":"../another/package"#' "$control/installed.json"
+mkdir -p "$control/vendor-extra/another"
+cp -R "$control/package" "$control/vendor-extra/another/package"
+expect_failure 'Install path outside the inspected directory' \
+    'the install path "../another/package" is not the inspected package directory' "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak "s/\"v$version\"/\"v9.8.7-rc.0\"/" "$control/composer.lock"
+expect_failure 'Lock file records another version' 'composer.lock records version "v9.8.7-rc.0" instead of 9.8.7-rc.1' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak "s/\"version\":\"v$version\",//" "$control/composer.lock"
+expect_failure 'Lock file records no version' 'composer.lock records version null instead of 9.8.7-rc.1' \
+    "$version" "$base_sha"
+
+for evidence in metadata.json installed.json composer.lock; do
+    use_release "$base_sha"
+    sed -i.bak 's#"dist":{"type":"zip","url":"[^"]*"#"dist":{"type":"","url":""#' "$control/$evidence"
+    expect_failure "Empty dist type and URL in $evidence" 'the dist entry for the package is incomplete' \
+        "$version" "$base_sha"
+done
+
+use_release "$base_sha"
+for evidence in metadata.json installed.json composer.lock; do
+    sed -i.bak 's#"dist":{"type":"zip","url":"[^"]*"#"dist":{"type":"","url":""#' "$control/$evidence"
+done
+expect_failure 'Empty dist type and URL in all three sources' 'the dist entry for the package is incomplete' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
 printf 'other\n' > "$control/preferred-install"
 expect_failure 'Uncontrolled install preference' 'does not use the controlled configuration' "$version" "$base_sha"
 
@@ -235,6 +306,47 @@ bundled_vendor() { mkdir -p "$repo/vendor/acme"; printf 'x\n' > "$repo/vendor/ac
 sha="$(release_with 'Fixture that bundles vendor' bundled_vendor)"
 use_release "$sha"
 expect_failure 'Tag and dist bundle vendor' 'installed package bundles a vendor directory' "$version" "$sha"
+
+# A local replacement object must not stand in for the qualified commit: the tag still resolves to
+# the qualified SHA, but the archive must come from that commit's own tree.
+replaced_src() { printf '<?php // replacement\n' > "$repo/src/Fixture.php"; }
+replacement="$(release_with 'Replacement content' replaced_src)"
+use_release "$base_sha"
+rm -rf "$control/package"
+mkdir "$control/package"
+git -C "$repo" archive "$replacement" | tar -xf - -C "$control/package"
+git -C "$repo" replace "$base_sha" "$replacement"
+[[ "$(git -C "$repo" rev-parse "v$version^{commit}")" == "$base_sha" ]]
+expect_failure 'Replacement object for the qualified commit' 'installed content differs from the archive' \
+    "$version" "$base_sha"
+git -C "$repo" replace -d "$base_sha" >/dev/null
+
+# Each document is committed and tagged, and the dist equals its archive, so only the qualification
+# contract recorded at that SHA can reject it.
+competing_install() {
+    printf '\nInstall the previous candidate:\n\n```shell\ncomposer require %s:9.8.7-rc.0@RC\n```\n' "$package" \
+        >> "$repo/README.md"
+}
+sha="$(release_with 'README with a competing install command' competing_install)"
+use_release "$sha"
+expect_failure 'Competing install command in README' 'text outside the install block names Composer and the package' \
+    "$version" "$sha"
+
+dated_duplicate() { printf '\n## [%s] - 2026-01-01\n' "$version" >> "$repo/CHANGELOG.md"; }
+sha="$(release_with 'CHANGELOG with a dated duplicate heading' dated_duplicate)"
+use_release "$sha"
+expect_failure 'Dated duplicate heading in CHANGELOG' 'CHANGELOG does not contain a unique undated RC' "$version" "$sha"
+
+false_support() { printf 'Stable support is now available.\n' >> "$repo/SECURITY.md"; }
+sha="$(release_with 'SECURITY with a false support statement' false_support)"
+use_release "$sha"
+expect_failure 'False Stable support statement in SECURITY' 'SECURITY contradicts its RC support state' "$version" "$sha"
+
+no_verifier() { git -C "$repo" rm -q scripts/ci/verify-release-artifact.sh; }
+sha="$(release_with 'Fixture without a qualification verifier' no_verifier)"
+use_release "$sha"
+expect_failure 'Qualified tree without a qualification verifier' 'records no scripts/ci/verify-release-artifact.sh' \
+    "$version" "$sha"
 
 use_release "$base_sha"
 expect_failure 'Tag differs from the qualified SHA' "is $base_sha, not the qualified SHA" "$version" "$sha"

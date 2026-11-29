@@ -12,6 +12,11 @@ bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha"
 The command fails closed. It checks that tag `v<version>` points to the
 qualified SHA, then installs the exact version into a fresh Composer root:
 
+- **Git references.** Before the first Git lookup, the command clears inherited
+  repository variables such as `GIT_DIR` and `GIT_REPLACE_REF_BASE` and sets
+  `GIT_NO_REPLACE_OBJECTS`, as the historical release verifier does. A local
+  replacement object cannot stand in for the qualified commit.
+
 - **Isolation.** Composer starts from an empty environment with its own
   temporary home, cache, and project root. Inherited variables such as
   `COMPOSER`, `COMPOSER_VENDOR_DIR`, `COMPOSER_AUTH`, and proxy settings cannot
@@ -23,9 +28,12 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   fails when it cannot record the Composer version.
 - **Channel and mode.** The channel metadata for the exact version must expose
   a `dist` whose reference is the qualified SHA, and any exposed `source` must
-  have the same reference. Composer's `vendor/composer/installed.json` must
+  have the same reference. Every `dist` and `source` entry needs a non-empty
+  type, URL, and reference. Composer's `vendor/composer/installed.json` must
   report `installation-source` as `dist`, with the same version and the same
-  `dist` and `source` as the channel and `composer.lock`. A source install,
+  `dist` and `source` as the channel. `composer.lock` must record the same
+  version, `dist`, and `source`. The install path in `installed.json` must
+  resolve to the directory that the command compares. A source install,
   including one after a failed dist download, fails. This package has no
   source-only decision record, so a channel without a `dist` also fails.
 - **Content.** The installed package must match the Git archive of the
@@ -33,6 +41,13 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   consumer files, and bundle no `vendor` directory or `composer.lock`. Every
   file under `src` in the tag's tree must also be installed, so an export rule
   that drops runtime files from both the archive and the dist still fails.
+- **Qualification contract.** The command clones the qualified SHA and runs
+  that SHA's own `scripts/ci/verify-release-artifact.sh`. Because the installed
+  files equal the archive of that SHA, the structural presentation contract the
+  release was qualified under applies to the installed README, CHANGELOG, and
+  SECURITY. A release is held to its own contract, not to the one in the
+  current checkout. `1.0.0-rc.3` predates the target argument, so its verifier
+  receives only the SHA. A tree without this verifier fails.
 
 Because the environment is empty, Composer downloads the GitHub dist without
 credentials. If the download is rate limited and Composer falls back to source,
@@ -43,7 +58,7 @@ The command prints the evidence to keep: package, version, installation mode,
 install path, `dist` type, URL, and reference, `source` reference, and the
 number of matching files.
 
-The command does not judge release-facing wording. Review the installed
+The structural contract is not a semantic review. Review the installed
 Composer metadata, README, CHANGELOG, SECURITY, LICENSE, Package Reference,
 usage guide, and examples for consistency with the exact version, with no
 earlier release presented as current and no false publication claim. Record the command output, the
