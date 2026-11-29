@@ -9,7 +9,8 @@ fi
 
 target=$1
 sha=$2
-root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+root="$(git -C "$script_dir" rev-parse --show-toplevel)"
 export GIT_NO_REPLACE_OBJECTS=1
 if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
     echo "Expected the SHA of a candidate commit: $sha" >&2
@@ -51,10 +52,9 @@ for format in git composer; do
         exit(($manifest["name"] ?? null) === "maatify/php-return-target" ? 0 : 1);
     ' "$artifact/composer.json"
 
-    install_commands="$(grep -E '(^|[[:space:]])composer[[:space:]].*require[[:space:]].*maatify/php-return-target' "$artifact/README.md" || true)"
     if ! grep -Fxq "**Release artifact target — \`$target\` (Release Candidate)**" "$artifact/README.md" ||
         ! grep -Fq "At qualification, \`$target\` is unpublished." "$artifact/README.md" ||
-        [[ "$install_commands" != "composer require maatify/php-return-target:$target@RC" ]]; then
+        ! grep -Fxq "composer require maatify/php-return-target:$target@RC" "$artifact/README.md"; then
         echo "$format archive README does not declare the exact unpublished RC and its install target." >&2
         exit 1
     fi
@@ -70,5 +70,6 @@ for format in git composer; do
         echo "$format archive SECURITY does not declare the exact RC and absence of Stable support." >&2
         exit 1
     fi
+    php "$script_dir/check-release-artifact-presentation.php" "$artifact/README.md" "$artifact/SECURITY.md" "$target" "$format"
     printf '[release-artifact] %s archive passed structural checks\n' "$format"
 done

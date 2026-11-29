@@ -75,18 +75,36 @@ mkdir -p "$candidate/src" "$candidate/scripts/ci" "$candidate/docs/guides" "$can
 printf '%s\n' '{"name":"maatify/php-return-target","type":"library"}' > "$candidate/composer.json"
 printf '<?php\n' > "$candidate/src/Fixture.php"
 cp "$script_dir/verify-release-artifact.sh" "$candidate/$verifier"
+cp "$script_dir/check-release-artifact-presentation.php" "$candidate/scripts/ci/"
 touch "$candidate/LICENSE" "$candidate/llms.txt" "$candidate/RETURN_TARGET_PACKAGE_REFERENCE.md" \
     "$candidate/docs/guides/USAGE_GUIDE.md" "$candidate/examples/basic_usage.php"
-printf '%s\n' '# PHP Return Target' "**Release artifact target — \`$target\` (Release Candidate)**" \
-    "At qualification, \`$target\` is unpublished." "composer require maatify/php-return-target:$target@RC" \
-    > "$candidate/README.md"
+cat > "$candidate/README.md" <<'MARKDOWN'
+# PHP Return Target
+
+**Release artifact target — `9.8.7-rc.1` (Release Candidate)**
+
+At qualification, `9.8.7-rc.1` is unpublished. The package is `maatify/php-return-target`.
+
+```bash
+composer require maatify/php-return-target:9.8.7-rc.1@RC
+```
+
+An equivalent command is `composer --no-plugins require "maatify/php-return-target:9.8.7-rc.1@RC"`.
+The sample tool installs separately via `composer require maatify/php-return-target-examples:1.0.0`.
+
+```bash
+composer require acme/example # separate from maatify/php-return-target
+composer require maatify/php-return-target:9.8.7-rc.1@RC # install maatify/php-return-target
+```
+MARKDOWN
 printf '## [Unreleased]\n\n## [%s]\n' "$target" > "$candidate/CHANGELOG.md"
 printf 'Release artifact target: `%s` (Release Candidate).\nNo Stable release or Stable support line exists.\n' \
     "$target" > "$candidate/SECURITY.md"
+printf '\nStable support is available only after publication of a Stable release.\n' >> "$candidate/SECURITY.md"
 
 git -C "$candidate" add -- composer.json src/Fixture.php "$verifier" LICENSE llms.txt \
     RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php \
-    README.md CHANGELOG.md SECURITY.md
+    README.md CHANGELOG.md SECURITY.md scripts/ci/check-release-artifact-presentation.php
 git -C "$candidate" commit -qm 'Unpublished RC fixture'
 candidate_sha="$(git -C "$candidate" rev-parse HEAD)"
 candidate_check=(bash "$candidate/$verifier" "$target")
@@ -94,18 +112,81 @@ candidate_check=(bash "$candidate/$verifier" "$target")
 expect_rejection 'Usage:' "${candidate_check[@]}" HEAD
 expect_rejection 'README does not declare' bash "$candidate/$verifier" '9.8.7-rc.2' "$candidate_sha"
 
-# Each specimen is committed so both archives remain byte-identical to the reference.
-printf '\ncomposer require maatify/php-return-target:9.8.7-rc.2@RC\n' >> "$candidate/README.md"
-git -C "$candidate" commit -qm 'Conflicting install command fixture' -- README.md
-expect_rejection 'README does not declare' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
-git -C "$candidate" checkout "$candidate_sha" -- README.md
+# Commit each invalid document so its archives are byte-identical to that specimen.
+expect_rejected_presentation() {
+    local file=$1 description=$2 expected=$3
+    git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+    cat >> "$candidate/$file"
+    git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
+    expect_rejection "$expected" "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+}
 
-printf '\n## [%s] - 2026-01-01\n' "$target" >> "$candidate/CHANGELOG.md"
-git -C "$candidate" commit -qm 'Duplicated dated heading fixture' -- README.md CHANGELOG.md
-expect_rejection 'CHANGELOG does not contain' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
-git -C "$candidate" checkout "$candidate_sha" -- CHANGELOG.md
+expect_rejected_presentation README.md 'Conflicting raw install command' 'README does not declare' <<'MARKDOWN'
 
+composer require maatify/php-return-target:9.8.7-rc.2@RC
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting inline install command' 'README does not declare' <<'MARKDOWN'
+
+Alternatively, run `composer require maatify/php-return-target:9.8.7-rc.2@RC`.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install command on a shared line' 'README does not declare' <<'MARKDOWN'
+
+Run `composer require maatify/php-return-target:9.8.7-rc.1@RC` or `composer require maatify/php-return-target:9.8.7-rc.2@RC`.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting fenced install with a continuation' 'README does not declare' <<'MARKDOWN'
+
+```bash
+composer --working-dir /tmp/example require \
+    "maatify/php-return-target:9.8.7-rc.2@RC"
+```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting require with a quoted global option' 'README does not declare' <<'MARKDOWN'
+
+`composer --working-dir "/tmp/example dir" require "maatify/php-return-target:9.8.7-rc.2@RC"`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting require with a quoted global option assignment' 'README does not declare' <<'MARKDOWN'
+
+`composer --working-dir="/tmp/example dir" require "maatify/php-return-target:9.8.7-rc.2@RC"`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Install command missing an exact version' 'README does not declare' <<'MARKDOWN'
+
+Alternatively, run `composer require maatify/php-return-target`.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting operands in one Composer command' 'README does not declare' <<'MARKDOWN'
+
+`composer require maatify/php-return-target:9.8.7-rc.1@RC maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation CHANGELOG.md 'Duplicated dated heading' 'CHANGELOG does not contain' <<'MARKDOWN'
+
+## [9.8.7-rc.1] - 2026-01-01
+MARKDOWN
+
+git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
 printf 'Release artifact target: `%s` (Release Candidate).\nStable support is now available.\n' \
     "$target" > "$candidate/SECURITY.md"
-git -C "$candidate" commit -qm 'Premature support claim fixture' -- CHANGELOG.md SECURITY.md
+git -C "$candidate" commit -qm 'Premature support claim without valid markers' -- README.md CHANGELOG.md SECURITY.md
 expect_rejection 'SECURITY does not declare' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+
+expect_rejected_presentation SECURITY.md 'Contradictory support claim alongside valid markers' 'SECURITY contradicts' <<'MARKDOWN'
+
+Stable support is now available.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Contradictory support claim with Markdown and wrapping' 'SECURITY contradicts' <<'MARKDOWN'
+
+> **Stable support** is currently
+> available.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Contradictory support claim for a named release line' 'SECURITY contradicts' <<'MARKDOWN'
+
+Stable support is now available for the 1.x release line.
+MARKDOWN

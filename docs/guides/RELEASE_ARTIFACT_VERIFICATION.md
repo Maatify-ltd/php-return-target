@@ -21,9 +21,11 @@ CI. Preview verification on another commit does not qualify a release.
 The verifier compares Git and Composer archives against the commit. It checks
 runtime bytes, required files, package identity, the README target and
 install command, the undated CHANGELOG entry, and the SECURITY RC markers.
-Review the extracted release-facing files for the same SHA, including actual
-publication and support wording, PHP requirements, and license consistency.
-Record the semantic review alongside the structural evidence.
+The structural checks reject conflicting Composer commands in fenced and inline
+code, and direct claims that Stable support is already available. Review the
+extracted release-facing files for the same SHA, including all publication and
+support wording, PHP requirements, and license consistency. Record the
+semantic review alongside the structural evidence.
 
 ## Historical artifact for v1.0.0-rc.3
 
