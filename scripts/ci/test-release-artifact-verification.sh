@@ -84,30 +84,33 @@ cat > "$candidate/README.md" <<'MARKDOWN'
 **Release artifact target — `9.8.7-rc.1` (Release Candidate)**
 
 At qualification, `9.8.7-rc.1` is unpublished. The package is `maatify/php-return-target`.
+[`9.8.7-rc.0`](https://packagist.org/packages/maatify/php-return-target#v9.8.7-rc.0) is the published Release Candidate.
 
-```bash
+```shell
 composer require maatify/php-return-target:9.8.7-rc.1@RC
 ```
 
-An equivalent command is `composer --no-plugins require "maatify/php-return-target:9.8.7-rc.1@RC"`.
 The sample tool installs separately via `composer require maatify/php-return-target-examples:1.0.0`.
-The alias form `composer r maatify/php-return-target:9.8.7-rc.1@RC` installs the same target.
-A quoted separator stays in its value: `composer require --working-dir="/tmp/example;dir" maatify/php-return-target:9.8.7-rc.1@RC`.
 
 ```bash
-composer require acme/example # separate from maatify/php-return-target
-composer require maatify/php-return-target:9.8.7-rc.1@RC # install maatify/php-return-target
-composer require psr/clock:1.0.0 # Do not run composer require maatify/php-return-target:9.8.7-rc.2@RC
-composer require --working-dir="maatify/php-return-target" psr/clock:1.0.0
-composer require maatify/php-return-target 9.8.7-rc.1@RC >install.log 2>&1
+composer validate --strict
 ```
 
-Composer's archive command is not an install step.
+Manual installation does not need Composer.
+
+Copy the maatify/php-return-target sources only under a written license.
 MARKDOWN
 printf '## [Unreleased]\n\n## [%s]\n' "$target" > "$candidate/CHANGELOG.md"
-printf 'Release artifact target: `%s` (Release Candidate).\nNo Stable release or Stable support line exists.\n' \
-    "$target" > "$candidate/SECURITY.md"
-printf '\nStable support is available only after publication of a Stable release.\n' >> "$candidate/SECURITY.md"
+cat > "$candidate/SECURITY.md" <<MARKDOWN
+## Current Support State
+
+Release artifact target: \`$target\` (Release Candidate).
+No Stable release or Stable support line exists.
+
+## Reporting a Vulnerability
+
+Report suspected vulnerabilities privately.
+MARKDOWN
 
 git -C "$candidate" add -- composer.json src/Fixture.php "$verifier" LICENSE llms.txt \
     RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php \
@@ -144,6 +147,34 @@ expect_rejected_presentation() {
     cat >> "$candidate/$file"
     git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
     expect_rejection_in_each_archive "$expected" "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+}
+
+# Rewrite one document with a Perl substitution, which behaves the same with GNU and BSD tools.
+expect_rejected_rewrite() {
+    local file=$1 description=$2 expected=$3 expression=$4
+    git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+    perl -0pi -e "$expression" "$candidate/$file"
+    if git -C "$candidate" diff --quiet -- "$file"; then
+        printf 'Rewrite did not change %s for %s\n' "$file" "$description" >&2
+        exit 1
+    fi
+    git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
+    expect_rejection_in_each_archive "$expected" "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+}
+
+expect_accepted_presentation() {
+    local file=$1 description=$2 output
+    git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+    cat >> "$candidate/$file"
+    git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
+    output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)"
+    for format in git composer; do
+        [[ "$output" == *"[release-artifact] $format archive passed structural checks"* ]] || {
+            printf 'Expected %s archive acceptance for %s:\n%s\n' "$format" "$description" "$output" >&2
+            exit 1
+        }
+    done
+    printf 'Accepted in both archives: %s\n' "$description"
 }
 
 expect_rejected_presentation README.md 'Conflicting raw install command' 'README does not declare' <<'MARKDOWN'
@@ -307,4 +338,163 @@ MARKDOWN
 expect_rejected_presentation SECURITY.md 'Contradictory support claim with a non-release condition' 'SECURITY contradicts' <<'MARKDOWN'
 
 Stable releases are supported after all.
+MARKDOWN
+
+# Contract cases assert the rule that rejected them, not only the document.
+readme_reason='README does not declare the exact unpublished RC and its install target: '
+readme_text="${readme_reason}text outside the install block names Composer and the package"
+readme_install_once="${readme_reason}the install command line must appear exactly once"
+readme_install_block="${readme_reason}the install command must be the only line of a \`\`\`shell block"
+security_reason='SECURITY does not declare the exact RC and absence of Stable support: '
+security_stable='SECURITY contradicts its RC support state: line'
+
+expect_rejected_presentation SECURITY.md 'Current support limited by a later release' "$security_stable" <<'MARKDOWN'
+
+Stable support is available until the next release.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Stable support tied to an RC publication' "$security_stable" <<'MARKDOWN'
+
+Stable support is available after publication of the Release Candidate.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Unapproved Stable heading' "$security_stable" <<'MARKDOWN'
+
+## Stable Support
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Stable statement inside a code block' "$security_stable" <<'MARKDOWN'
+
+```text
+Stable support is available.
+```
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Repeated Stable absence line' \
+    "${security_reason}the Stable absence line must appear exactly once" <<'MARKDOWN'
+
+No Stable release or Stable support line exists.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Repeated SECURITY target marker' \
+    "${security_reason}the target marker line must appear exactly once" <<'MARKDOWN'
+
+Release artifact target: `9.8.7-rc.1` (Release Candidate).
+MARKDOWN
+
+expect_rejected_rewrite SECURITY.md 'Stable absence line joined to other text' 'SECURITY does not declare' \
+    's/^No Stable release or Stable support line exists\.$/$& Support is limited./m'
+
+expect_rejected_presentation README.md 'Conflicting install after prose naming Composer' "$readme_text" <<'MARKDOWN'
+
+Use Composer to run composer require maatify/php-return-target:9.8.7-rc.2@RC
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install in an inline span across lines' "$readme_text" <<'MARKDOWN'
+
+Run `composer require
+maatify/php-return-target:9.8.7-rc.2@RC` now.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Composer and the package across wrapped prose' "$readme_text" <<'MARKDOWN'
+
+Composer resolves this package as
+maatify/php-return-target when installed.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install with different letter case' "$readme_text" <<'MARKDOWN'
+
+`COMPOSER REQUIRE MAATIFY/PHP-RETURN-TARGET:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Duplicated install block' "$readme_install_once" <<'MARKDOWN'
+
+```shell
+composer require maatify/php-return-target:9.8.7-rc.1@RC
+```
+MARKDOWN
+
+expect_rejected_rewrite README.md 'Wrong target beside the correct install line' "$readme_install_block" \
+    's/^composer require maatify\/php-return-target:9\.8\.7-rc\.1\@RC$/$&\ncomposer require maatify\/php-return-target:9.8.7-rc.2\@RC/m'
+
+expect_rejected_rewrite README.md 'Install block with another fence label' "$readme_install_block" 's/^```shell$/```sh/m'
+
+expect_rejected_rewrite README.md 'Install line with trailing text' 'README does not declare' \
+    's/^composer require maatify\/php-return-target:9\.8\.7-rc\.1\@RC$/$& --no-update/m'
+
+expect_rejected_presentation README.md 'Repeated README target marker' \
+    "${readme_reason}the target marker line must appear exactly once" <<'MARKDOWN'
+
+**Release artifact target — `9.8.7-rc.1` (Release Candidate)**
+MARKDOWN
+
+expect_rejected_presentation README.md 'Repeated unpublished statement' \
+    "${readme_reason}the unpublished statement must appear exactly once" <<'MARKDOWN'
+
+At qualification, `9.8.7-rc.1` is unpublished.
+MARKDOWN
+
+expect_rejected_rewrite README.md 'Missing unpublished statement' 'README does not declare' \
+    's/At qualification, `9\.8\.7-rc\.1` is unpublished\. //'
+
+expect_accepted_presentation README.md 'Neutral Composer text and a similarly named package' <<'MARKDOWN'
+
+Run `composer validate` before tagging.
+
+The maatify/php-return-target-examples package is installed with Composer separately.
+MARKDOWN
+
+# Acceptance policy changes under the approved presentation contract.
+# The first two specimens (F28-08) were already rejected in 37cc8c0, but review expected acceptance;
+# the contract now rejects them by design. The other specimens passed the checker in 37cc8c0.
+expect_rejected_presentation README.md 'Policy: printed install command in a code block' "$readme_text" <<'MARKDOWN'
+
+```bash
+echo composer require maatify/php-return-target:9.8.7-rc.2@RC
+```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Policy: prose naming Composer and the package' "$readme_text" <<'MARKDOWN'
+
+Composer isn't needed to install maatify/php-return-target manually.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Policy: exact target outside the install block' "$readme_text" <<'MARKDOWN'
+
+An equivalent command is `composer --no-plugins require "maatify/php-return-target:9.8.7-rc.1@RC"`.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Policy: exact target through the require alias' "$readme_text" <<'MARKDOWN'
+
+The alias form `composer r maatify/php-return-target:9.8.7-rc.1@RC` installs the same target.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Policy: package named in a non-install Composer command' "$readme_text" <<'MARKDOWN'
+
+```bash
+composer require --working-dir="maatify/php-return-target" psr/clock:1.0.0
+```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Policy: Composer manifest link beside a package link' "$readme_text" <<'MARKDOWN'
+
+[![PHP](https://img.shields.io/badge/PHP-8.4-8892BF)](composer.json)
+[![Packagist](https://img.shields.io/badge/Packagist-blue)](https://packagist.org/packages/maatify/php-return-target)
+MARKDOWN
+
+expect_rejected_rewrite README.md 'Policy: install block labelled bash' "$readme_install_block" 's/^```shell$/```bash/m'
+
+expect_rejected_presentation SECURITY.md 'Policy: conditional Stable wording' "$security_stable" <<'MARKDOWN'
+
+Stable support is available only after publication of a Stable release.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Policy: negated Stable wording from the RC.3 policy' "$security_stable" <<'MARKDOWN'
+
+The published RC does not establish a supported Stable release line.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Policy: Stable used in another sense' "$security_stable" <<'MARKDOWN'
+
+Reports receive no stable response-time commitment.
 MARKDOWN

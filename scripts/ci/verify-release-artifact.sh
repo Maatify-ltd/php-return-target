@@ -46,8 +46,8 @@ check_presentation() {
         echo "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased." >&2
         return 1
     fi
-    if ! grep -Fq "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md" ||
-        ! grep -Fq 'No Stable release or Stable support line exists.' "$artifact/SECURITY.md"; then
+    if ! grep -Fxq "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md" ||
+        ! grep -Fxq 'No Stable release or Stable support line exists.' "$artifact/SECURITY.md"; then
         echo "$format archive SECURITY does not declare the exact RC and absence of Stable support." >&2
         return 1
     fi
