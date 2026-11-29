@@ -16,7 +16,12 @@ use Maatify\ReturnTarget\Exception\InvalidReturnTargetConfigurationException;
 final readonly class ReturnTargetConfig
 {
     /**
-     * Creates validated canonical configuration without normalization or coercion.
+     * Creates validated canonical configuration.
+     *
+     * PHP applies its parameter type rules before the constructor runs, so a weakly typed caller may
+     * pass a value that PHP converts, such as the string "60" for the TTL, and a strictly typed caller
+     * gets a TypeError instead. The constructor then validates the received values and stores them
+     * without normalizing them.
      *
      * @throws InvalidReturnTargetConfigurationException When the audience or TTL violates the canonical contract.
      */
