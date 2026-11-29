@@ -97,6 +97,21 @@ esac
 FAKE
 chmod +x "$fake/composer"
 
+# The fixture git logs whether each call ran with the isolation flags, then runs the real Git. When
+# control/system-attributes exists, it stands in for a system-wide gitattributes file: it applies
+# that file unless GIT_ATTR_NOSYSTEM=1, as Git does for its system file. No system file is written.
+command -v git > "$control/real-git"
+cat > "$fake/git" <<'FAKE'
+#!/usr/bin/env bash
+control="$(cd "$(dirname "$0")/../control" && pwd -P)"
+printf 'home=%s attr=%s config=%s\n' "${HOME:-}" "${GIT_ATTR_NOSYSTEM:-}" "${GIT_CONFIG_NOSYSTEM:-}" >> "$control/git-env.log"
+if [[ -f "$control/system-attributes" && "${GIT_ATTR_NOSYSTEM:-}" != 1 ]]; then
+    export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.attributesfile'='$control/system-attributes'"
+fi
+exec "$(cat "$control/real-git")" "$@"
+FAKE
+chmod +x "$fake/git"
+
 # Writes a valid channel and dist installation of $1, tagged as the version; each case then
 # changes one fact.
 use_release() {
@@ -344,6 +359,25 @@ git -C "$repo" config core.attributesFile "$scratch/local-attributes"
 expect_failure 'Dist without a file that a local core.attributesFile drops' \
     'installed content differs from the archive' "$version" "$base_sha"
 git -C "$repo" config --unset core.attributesFile
+
+# A system-wide gitattributes rule must not shape the reference either, and every Git call in the
+# isolated environment must carry both isolation flags.
+use_release "$base_sha"
+rm -f "$control/git-env.log"
+rm "$control/package/scripts/ci/check-published-artifact-evidence.php"
+printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$control/system-attributes"
+expect_failure 'Dist without a file that a system gitattributes rule drops' \
+    'installed content differs from the archive' "$version" "$base_sha"
+use_release "$base_sha"
+expect_pass 'Complete dist despite a system gitattributes rule'
+rm "$control/system-attributes"
+isolated_git_calls="$(grep -c '/home attr=' "$control/git-env.log" || true)"
+[[ "$isolated_git_calls" -gt 0 ]] || { printf 'No isolated Git calls were logged\n' >&2; exit 1; }
+if grep '/home attr=' "$control/git-env.log" | grep -v ' attr=1 config=1$' >&2; then
+    printf 'An isolated Git call ran without GIT_ATTR_NOSYSTEM=1 and GIT_CONFIG_NOSYSTEM=1\n' >&2
+    exit 1
+fi
+printf 'Checked: all %s isolated Git calls set GIT_ATTR_NOSYSTEM and GIT_CONFIG_NOSYSTEM\n' "$isolated_git_calls"
 
 # Each document is committed and tagged, and the dist equals its archive, so only the qualification
 # contract recorded at that SHA can reject it.

@@ -50,12 +50,14 @@ mkdir "$work/expected" "$work/consumer" "$work/home"
 # COMPOSER, COMPOSER_VENDOR_DIR, COMPOSER_AUTH, proxy settings, or Git configuration cannot change
 # the manifest, the install path, repository resolution, the install mode, or the reference.
 isolated() {
-    env -i PATH="$PATH" HOME="$work/home" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 \
+    env -i PATH="$PATH" HOME="$work/home" \
+        GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 \
         COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" "$@"
 }
 
 # Build the reference from a fresh clone of the qualified SHA, not from this checkout: local Git
-# configuration and .git/info/attributes could otherwise drop files from the reference archive.
+# configuration, .git/info/attributes, or system-wide gitattributes could otherwise drop files from
+# the reference archive. GIT_ATTR_NOSYSTEM is separate from GIT_CONFIG_NOSYSTEM, so both are set.
 # Export rules committed in the tree still apply. The same clone runs the qualification contract.
 qualified="$work/qualified"
 { isolated git init --quiet "$qualified" \

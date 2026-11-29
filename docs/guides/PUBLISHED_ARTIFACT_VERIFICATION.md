@@ -18,10 +18,11 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   replacement object cannot stand in for the qualified commit.
 - **Isolated reference.** The command clones the qualified SHA into a fresh
   checkout from an empty environment, with no system or global Git
-  configuration. It builds the reference archive and the list of runtime files
-  from that clone. Local configuration of the calling checkout, such as
-  `.git/info/attributes` or `core.attributesFile`, cannot drop files from the
-  reference. Export rules committed in the tree still apply.
+  configuration and no system-wide gitattributes (`GIT_CONFIG_NOSYSTEM` and
+  `GIT_ATTR_NOSYSTEM`). It builds the reference archive and the list of
+  runtime files from that clone. Local configuration of the calling checkout,
+  such as `.git/info/attributes` or `core.attributesFile`, and a system
+  gitattributes file cannot drop files from the reference. Export rules committed in the tree still apply.
 
 - **Isolation.** Composer starts from an empty environment with its own
   temporary home, cache, and project root. Inherited variables such as
