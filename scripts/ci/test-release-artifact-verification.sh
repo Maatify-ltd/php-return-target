@@ -86,6 +86,8 @@ cat > "$candidate/README.md" <<'MARKDOWN'
 At qualification, `9.8.7-rc.1` is unpublished. The package is `maatify/php-return-target`.
 [`9.8.7-rc.0`](https://packagist.org/packages/maatify/php-return-target#v9.8.7-rc.0) is the published Release Candidate.
 
+After publication, install this exact artifact through Packagist:
+
 ```shell
 composer require maatify/php-return-target:9.8.7-rc.1@RC
 ```
@@ -437,75 +439,12 @@ MARKDOWN
 expect_rejected_rewrite README.md 'Missing unpublished statement' 'README does not declare' \
     's/At qualification, `9\.8\.7-rc\.1` is unpublished\. //'
 
-# F28-10: qualifying lines must be visible, top-level Markdown, not hidden in comments, raw HTML, or fences.
-readme_comment="${readme_reason}line 8 uses an HTML comment, declaration, or incomplete tag"
-readme_raw_html="${readme_reason}line 8 uses raw HTML outside the allowed tags and attributes"
+expect_rejected_presentation README.md 'Install named with Composer at a sentence end' "$readme_text" <<'MARKDOWN'
 
-expect_rejected_rewrite README.md 'Install block hidden in an HTML comment' "$readme_comment" \
-    's/^(```shell\n.*?\n```)$/<!--\n$1\n-->/ms'
-
-expect_rejected_rewrite README.md 'Install block inside a longer outer fence' \
-    "${readme_reason}line 8 is not an unindented three-backtick fence" 's/^(```shell\n.*?\n```)$/````markdown\n$1\n````/ms'
-
-expect_rejected_rewrite README.md 'Install block inside an outer fence' \
-    "${readme_reason}line 9 opens a fence inside another fence" 's/^(```shell\n.*?\n```)$/```text\n$1\n```/ms'
-
-expect_rejected_rewrite README.md 'README markers hidden in an HTML comment' \
-    "${readme_reason}line 3 uses an HTML comment, declaration, or incomplete tag" \
-    's/^(\*\*Release artifact target.*?is unpublished\.)/<!--\n$1\n-->/ms'
-
-expect_rejected_rewrite README.md 'README target marker inside a code fence' \
-    "${readme_reason}the target marker line must be outside code fences" 's/^(\*\*Release artifact target.*)$/```text\n$1\n```/m'
-
-expect_rejected_rewrite README.md 'Unpublished statement inside a code fence' \
-    "${readme_reason}the unpublished statement must be outside code fences" 's/^(At qualification.*)$/```text\n$1\n```/m'
-
-expect_rejected_rewrite README.md 'Install block in a collapsed details element' "$readme_raw_html" \
-    's/^(```shell\n.*?\n```)$/<details>\n\n$1\n\n<\/details>/ms'
-
-expect_rejected_rewrite README.md 'Install block in a hidden div' "$readme_raw_html" \
-    's/^(```shell\n.*?\n```)$/<div align="center" hidden>\n\n$1\n\n<\/div>/ms'
-
-expect_rejected_rewrite README.md 'Install block in a div hidden by style' "$readme_raw_html" \
-    's/^(```shell\n.*?\n```)$/<div style="display:none">\n\n$1\n\n<\/div>/ms'
-
-expect_rejected_rewrite README.md 'Install block after a tag split across lines' "$readme_comment" \
-    's/^(```shell\n.*?\n```)$/<div\nhidden>\n\n$1\n\n<\/div>/ms'
-
-expect_rejected_presentation README.md 'Tilde code fence' \
-    "${readme_reason}line 22 is not an unindented three-backtick fence" <<'MARKDOWN'
-
-~~~
-composer validate
-~~~
+Install maatify/php-return-target with Composer.
 MARKDOWN
 
-expect_rejected_presentation README.md 'Indented code fence' \
-    "${readme_reason}line 22 is not an unindented three-backtick fence" <<'MARKDOWN'
-
-   ```text
-   example
-   ```
-MARKDOWN
-
-expect_rejected_presentation README.md 'Unclosed code fence' "${readme_reason}a code fence is not closed" <<'MARKDOWN'
-
-```text
-unfinished example
-MARKDOWN
-
-expect_rejected_rewrite SECURITY.md 'SECURITY markers hidden in an HTML comment' \
-    "${security_reason}line 3 uses an HTML comment, declaration, or incomplete tag" \
-    's/^(Release artifact target:.*\nNo Stable.*)$/<!--\n$1\n-->/m'
-
-expect_rejected_rewrite SECURITY.md 'SECURITY target marker inside a code fence' \
-    "${security_reason}the target marker line must be outside code fences" \
-    's/^(Release artifact target:.*\nNo Stable.*)$/```text\n$1\n```/m'
-
-expect_rejected_rewrite SECURITY.md 'Stable absence line inside a code fence' \
-    "${security_reason}the Stable absence line must be outside code fences" 's/^(No Stable.*)$/```text\n$1\n```/m'
-
-expect_accepted_presentation README.md 'Allowed layout HTML and HTML-like text inside code fences' <<'MARKDOWN'
+expect_accepted_presentation README.md 'Neutral HTML layout and HTML-like text inside a code block' <<'MARKDOWN'
 
 <div align="center">
 <picture>
@@ -517,9 +456,77 @@ expect_accepted_presentation README.md 'Allowed layout HTML and HTML-like text i
 Engineered by the maintainers<br>
 
 ```text
-<!-- <details hidden> is plain text inside a fence -->
+<!-- <details hidden> is plain text inside a code block -->
 ```
 MARKDOWN
+
+# Rendering specimens (F28-10). Each one keeps the required lines byte for byte, so it passes the
+# structural checks by design. The rendered review in docs/guides/RELEASE_ARTIFACT_VERIFICATION.md
+# decides whether the lines are visible. Set RAV_RENDERING_SPECIMENS to a directory to export the
+# specimens for that review: it must qualify accept-* and reject reject-*.
+rendering_dir="${RAV_RENDERING_SPECIMENS:-}"
+if [[ -n "$rendering_dir" ]]; then
+    mkdir -p "$rendering_dir"
+    rendering_dir="$(cd "$rendering_dir" && pwd -P)"
+fi
+
+expect_structural_pass_for_rendered_review() {
+    local slug=$1 file=$2 expression=$3 output
+    git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+    perl -0pi -e "$expression" "$candidate/$file"
+    if [[ "$slug" != accept-baseline ]] && git -C "$candidate" diff --quiet -- "$file"; then
+        printf 'Rewrite did not change %s for %s\n' "$file" "$slug" >&2
+        exit 1
+    fi
+    git -C "$candidate" commit -q --allow-empty -m "Rendering specimen $slug" -- README.md CHANGELOG.md SECURITY.md
+    output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)"
+    for format in git composer; do
+        [[ "$output" == *"[release-artifact] $format archive passed structural checks"* ]] || {
+            printf 'Expected %s archive structural pass for %s:\n%s\n' "$format" "$slug" "$output" >&2
+            exit 1
+        }
+    done
+    if [[ -n "$rendering_dir" ]]; then
+        cp "$candidate/README.md" "$rendering_dir/$slug.README.md"
+        cp "$candidate/SECURITY.md" "$rendering_dir/$slug.SECURITY.md"
+    fi
+    printf 'Structural pass for rendered review: %s\n' "$slug"
+}
+
+install_block='^(```shell\n.*?\n```)$'
+expect_structural_pass_for_rendered_review accept-baseline README.md ''
+expect_structural_pass_for_rendered_review accept-install-in-div-with-blank-lines README.md \
+    "s/$install_block/<div align=\"center\">\n\n\$1\n\n<\/div>/ms"
+expect_structural_pass_for_rendered_review reject-install-in-html-comment README.md \
+    "s/$install_block/<!--\n\$1\n-->/ms"
+expect_structural_pass_for_rendered_review reject-install-in-longer-outer-fence README.md \
+    "s/$install_block/\`\`\`\`markdown\n\$1\n\`\`\`\`/ms"
+expect_structural_pass_for_rendered_review reject-install-in-outer-fence README.md \
+    "s/$install_block/\`\`\`text\n\$1\n\`\`\`/ms"
+expect_structural_pass_for_rendered_review reject-install-in-outer-tilde-fence README.md \
+    "s/$install_block/~~~text\n\$1\n~~~/ms"
+expect_structural_pass_for_rendered_review reject-install-in-details README.md \
+    "s/$install_block/<details>\n\n\$1\n\n<\/details>/ms"
+expect_structural_pass_for_rendered_review reject-install-in-hidden-div README.md \
+    "s/$install_block/<div align=\"center\" hidden>\n\n\$1\n\n<\/div>/ms"
+expect_structural_pass_for_rendered_review reject-install-in-display-none-div README.md \
+    "s/$install_block/<div style=\"display:none\">\n\n\$1\n\n<\/div>/ms"
+expect_structural_pass_for_rendered_review reject-install-after-split-tag README.md \
+    "s/$install_block/<div\nhidden>\n\n\$1\n\n<\/div>/ms"
+expect_structural_pass_for_rendered_review reject-install-in-div-without-blank-lines README.md \
+    "s/$install_block/<div align=\"center\">\n\$1\n<\/div>/ms"
+expect_structural_pass_for_rendered_review reject-readme-markers-in-html-comment README.md \
+    's/^(\*\*Release artifact target.*?is unpublished\.)/<!--\n$1\n-->/ms'
+expect_structural_pass_for_rendered_review reject-readme-marker-in-code-block README.md \
+    's/^(\*\*Release artifact target.*)$/```text\n$1\n```/m'
+expect_structural_pass_for_rendered_review reject-unpublished-statement-in-code-block README.md \
+    's/^(At qualification.*)$/```text\n$1\n```/m'
+expect_structural_pass_for_rendered_review reject-security-markers-in-html-comment SECURITY.md \
+    's/^(Release artifact target:.*\nNo Stable.*)$/<!--\n$1\n-->/m'
+expect_structural_pass_for_rendered_review reject-security-markers-in-code-block SECURITY.md \
+    's/^(Release artifact target:.*\nNo Stable.*)$/```text\n$1\n```/m'
+expect_structural_pass_for_rendered_review reject-stable-absence-line-in-code-block SECURITY.md \
+    's/^(No Stable.*)$/```text\n$1\n```/m'
 
 expect_accepted_presentation README.md 'Neutral Composer text and a similarly named package' <<'MARKDOWN'
 
@@ -530,7 +537,11 @@ MARKDOWN
 
 # Acceptance policy changes under the approved presentation contract.
 # The first two specimens (F28-08) were already rejected in 37cc8c0, but review expected acceptance;
-# the contract now rejects them by design. The other specimens passed the checker in 37cc8c0.
+# the contract now rejects them by design. The other rejected specimens passed the checker in 37cc8c0.
+# The Composer manifest link was rejected from 0e871bd to 69aa9c4, while Composer also matched
+# composer.json. Composer now matches only the executable or PHAR, so the badge row is accepted.
+# The three layout specimens were rejected only in 69aa9c4. Layout alone hides nothing here, and
+# the rendered review judges visibility, so they are accepted again.
 expect_rejected_presentation README.md 'Policy: printed install command in a code block' "$readme_text" <<'MARKDOWN'
 
 ```bash
@@ -560,7 +571,27 @@ composer require --working-dir="maatify/php-return-target" psr/clock:1.0.0
 ```
 MARKDOWN
 
-expect_rejected_presentation README.md 'Policy: Composer manifest link beside a package link' "$readme_text" <<'MARKDOWN'
+expect_accepted_presentation README.md 'Policy: tilde code block' <<'MARKDOWN'
+
+~~~
+composer validate
+~~~
+MARKDOWN
+
+expect_accepted_presentation README.md 'Policy: indented code fence' <<'MARKDOWN'
+
+   ```text
+   example
+   ```
+MARKDOWN
+
+expect_accepted_presentation README.md 'Policy: code fence left open at the end' <<'MARKDOWN'
+
+```text
+unfinished example
+MARKDOWN
+
+expect_accepted_presentation README.md 'Policy: Composer manifest link beside a package link' <<'MARKDOWN'
 
 [![PHP](https://img.shields.io/badge/PHP-8.4-8892BF)](composer.json)
 [![Packagist](https://img.shields.io/badge/Packagist-blue)](https://packagist.org/packages/maatify/php-return-target)

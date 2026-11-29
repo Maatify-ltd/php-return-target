@@ -24,11 +24,11 @@ install command, the undated CHANGELOG entry, and the SECURITY RC markers.
 The verifier runs the presentation checks on both archives before it decides,
 so each archive reports its own result.
 
-### Presentation contract
+### Structural presentation profile
 
-The presentation checks follow a fixed local contract for this package's
-release candidates. They match text literally. They do not interpret shell
-commands or prose, and they reject anything outside the contract.
+The presentation checks follow a fixed local profile for this package's release
+candidates. They match text literally. They do not parse shell, Markdown, or
+HTML, and they do not interpret prose.
 
 The README for the candidate must contain:
 
@@ -43,13 +43,17 @@ The README for the candidate must contain:
   ```
   ````
 
-After removing that block, the README is split into units at blank lines. A
-unit fails when it contains the word Composer and the full package name
-`maatify/php-return-target`, in any letter case. The match respects the name's
-boundaries, so `maatify/php-return-target-examples` is a different package. The
-word Composer also matches inside `composer.json`. Write any other instruction
-that names both in the install block, or reword it so that the unit names only
-one of them.
+Introduce the install block with a sentence saying that the command resolves
+through Packagist after publication. The rendered review checks that sentence.
+
+After removing the install block, the README is split into units at blank
+lines. A unit fails when it names both Composer and the full package name
+`maatify/php-return-target`, in any letter case, because it may be a competing
+install instruction. Composer means the executable or `composer.phar` as a
+whole word, so `composer.json` does not count. The package name respects its
+boundaries, so `maatify/php-return-target-examples` is a different package.
+Write any other instruction that names both in the install block, or reword it
+so that the unit names only one of them.
 
 The SECURITY file for the candidate must contain these two lines exactly once:
 
@@ -59,35 +63,48 @@ No Stable release or Stable support line exists.
 ```
 
 Any other SECURITY line that contains the word Stable, in any letter case,
-fails. This includes negated and conditional wording. The contract applies to
+fails. This includes negated and conditional wording. The profile applies to
 this package while it has no Stable support line. It does not apply to the
-published SECURITY or README on main, or to the historical artifact below.
+published SECURITY or README on main, to the historical artifact below, or to
+packages with an existing support line.
 
-Both files must also follow these layout rules, so that the required lines are
-visible as written:
+A structural pass is not qualification. The checks do not show that the
+required lines are visible, and they miss wording that avoids the matched
+words, such as a synonym for Stable.
 
-- Every code fence is an unindented line of exactly three backticks, optionally
-  followed by a language name. Tilde fences, indented fences, and longer
-  fences fail. Fences open and close in order and do not nest, and every fence
-  closes before the end of the file.
-- The README marker and unpublished statement, and both SECURITY lines, are
-  outside code fences. The install block opens its own fence.
-- Outside code fences, raw HTML is limited to the `div`, `picture`, `source`,
-  `img`, and `br` tags, with only the `align`, `media`, `srcset`, `alt`, and
-  `src` attributes. Attribute values use double quotes, and each tag closes
-  on the line where it starts. HTML comments, declarations, other tags such as `details`, and
-  other attributes such as `hidden` or `style` fail. This also applies to
-  HTML-like text in prose or inline code, and to autolinks written as
-  `<https://...>`. Text inside code fences is not checked for HTML.
+### Rendered and semantic review
 
-The checks cannot prove every claim in these files. They do not render Markdown,
-so they miss other ways to hide or obscure the required lines that use only the
-allowed syntax. They also miss wording that
-avoids the matched words, such as a synonym for Stable, and references resolved
-at runtime. Review the extracted release-facing files for the same SHA and
-target, including all publication and support wording, PHP requirements, and
-license consistency. The semantic review is required and a passing check does
-not replace it. Record the semantic review alongside the structural evidence.
+An independent technical reviewer qualifies the presentation of the same
+candidate SHA and target. Review the README, SECURITY, and CHANGELOG extracted
+from both archives, or bytes proven identical to them. Confirm that:
+
+- the target marker and the unpublished statement are visible outside code;
+- the install block is visible on its own and can be copied as written;
+- no other install instruction competes with it;
+- the support policy, badges, links, PHP requirements, and license are
+  correct for that target.
+
+Each required item must be visible without depending on how a renderer
+sanitizes HTML. Reject the presentation when an item sits inside an HTML
+comment, a `details` element, an outer code block, or an element that a browser
+hides, such as one with `hidden` or `display:none`. GitHub strips those
+attributes, so it shows such content that a standard browser hides.
+
+Record the SHA, the target, the archive evidence, the rendering method, and the
+result for each item on GitHub. Missing, ambiguous, or failing evidence means
+the candidate is not qualified. A structural pass or a passing Final Gate does
+not qualify a release on its own.
+
+To check a rendering method, export the regression specimens and render each
+one with it:
+
+```bash
+RAV_RENDERING_SPECIMENS="$specimen_dir" bash scripts/ci/test-release-artifact-verification.sh
+```
+
+Every exported README and SECURITY file passes the structural checks. The
+method must qualify every `accept-*` specimen and reject every `reject-*`
+specimen. These specimens are a review procedure, not an automated CI check.
 
 ## Historical artifact for v1.0.0-rc.3
 
