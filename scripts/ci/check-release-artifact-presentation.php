@@ -18,6 +18,13 @@ const PACKAGE_PATTERN = '#(?<![\w.-])maatify/php-return-target(?![\w-])#i';
 const COMPOSER_PATTERN = '#\bcomposer\b#i';
 const STABLE_PATTERN = '#\bstable\b#i';
 const APPROVED_STABLE_LINE = 'No Stable release or Stable support line exists.';
+const FENCE_LIKE_PATTERN = '/^\h*(`{3,}|~{3,})/';
+const FENCE_PATTERN = '/^```[A-Za-z0-9_+-]*$/';
+const HTML_START_PATTERN = '#<(?=[A-Za-z/!?])#';
+const HTML_TAG_PATTERN = '#\G<(/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[A-Za-z-]+(?:="[^"<>]*")?)*)\s*/?>#';
+const HTML_ATTRIBUTE_PATTERN = '#([A-Za-z-]+)(?:="[^"<>]*")?#';
+const ALLOWED_HTML_TAGS = ['div', 'picture', 'source', 'img', 'br'];
+const ALLOWED_HTML_ATTRIBUTES = ['align', 'media', 'srcset', 'alt', 'src'];
 
 /**
  * Counts the lines that equal $expected exactly.
@@ -30,17 +37,97 @@ function exactLineCount(array $lines, string $expected): int
 }
 
 /**
+ * Returns why one line outside code fences uses raw HTML beyond the allowed list, or null.
+ */
+function htmlViolation(string $line, int $number): ?string
+{
+    if (preg_match_all(HTML_START_PATTERN, $line, $starts, PREG_OFFSET_CAPTURE) === 0) {
+        return null;
+    }
+    foreach ($starts[0] as [, $offset]) {
+        if (preg_match(HTML_TAG_PATTERN, $line, $tag, 0, $offset) !== 1) {
+            return "line $number uses an HTML comment, declaration, or incomplete tag";
+        }
+        $attributes = preg_match_all(HTML_ATTRIBUTE_PATTERN, $tag[3], $names) > 0 ? $names[1] : [];
+        $closingWithAttributes = $tag[1] === '/' && $attributes !== [];
+        if (
+            $closingWithAttributes
+            || !in_array(strtolower($tag[2]), ALLOWED_HTML_TAGS, true)
+            || array_diff(array_map('strtolower', $attributes), ALLOWED_HTML_ATTRIBUTES) !== []
+        ) {
+            return "line $number uses raw HTML outside the allowed tags and attributes";
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Checks code fences and raw HTML, and returns the lines that belong to a fence.
+ *
+ * Every fence-like line must be an unindented three-backtick fence. Fences open and close in order
+ * and do not nest, so a fence opener inside an open fence is rejected. Lines outside fences may
+ * use only the allowed HTML tags and attributes.
+ *
+ * @param list<string> $lines
+ * @return array<int, true>|string the fenced line indexes, or a violation
+ */
+function layout(array $lines): array|string
+{
+    $fenced = [];
+    $open = false;
+    foreach ($lines as $index => $line) {
+        $number = $index + 1;
+        if (preg_match(FENCE_LIKE_PATTERN, $line) === 1) {
+            if (preg_match(FENCE_PATTERN, $line) !== 1) {
+                return "line $number is not an unindented three-backtick fence";
+            }
+            if ($open && $line !== '```') {
+                return "line $number opens a fence inside another fence";
+            }
+            $fenced[$index] = true;
+            $open = !$open;
+            continue;
+        }
+        if ($open) {
+            $fenced[$index] = true;
+            continue;
+        }
+        $violation = htmlViolation($line, $number);
+        if ($violation !== null) {
+            return $violation;
+        }
+    }
+
+    return $open ? 'a code fence is not closed' : $fenced;
+}
+
+/**
  * Returns why the README breaks the install contract, or null when it complies.
  */
 function readmeViolation(string $readme, string $target): ?string
 {
     $lines = preg_split('/\R/', $readme) ?: [];
+    $fenced = layout($lines);
+    if (is_string($fenced)) {
+        return $fenced;
+    }
+
     $marker = "**Release artifact target — `$target` (Release Candidate)**";
     if (exactLineCount($lines, $marker) !== 1) {
         return 'the target marker line must appear exactly once';
     }
-    if (substr_count($readme, "At qualification, `$target` is unpublished.") !== 1) {
+    if (isset($fenced[array_search($marker, $lines, true)])) {
+        return 'the target marker line must be outside code fences';
+    }
+    $statement = "At qualification, `$target` is unpublished.";
+    if (substr_count($readme, $statement) !== 1) {
         return 'the unpublished statement must appear exactly once';
+    }
+    foreach ($lines as $index => $text) {
+        if (str_contains($text, $statement) && isset($fenced[$index])) {
+            return 'the unpublished statement must be outside code fences';
+        }
     }
 
     $install = "composer require maatify/php-return-target:$target@RC";
@@ -69,11 +156,22 @@ function readmeViolation(string $readme, string $target): ?string
 function securityMarkerViolation(string $security, string $target): ?string
 {
     $lines = preg_split('/\R/', $security) ?: [];
-    if (exactLineCount($lines, "Release artifact target: `$target` (Release Candidate).") !== 1) {
+    $fenced = layout($lines);
+    if (is_string($fenced)) {
+        return $fenced;
+    }
+    $marker = "Release artifact target: `$target` (Release Candidate).";
+    if (exactLineCount($lines, $marker) !== 1) {
         return 'the target marker line must appear exactly once';
+    }
+    if (isset($fenced[array_search($marker, $lines, true)])) {
+        return 'the target marker line must be outside code fences';
     }
     if (exactLineCount($lines, APPROVED_STABLE_LINE) !== 1) {
         return 'the Stable absence line must appear exactly once';
+    }
+    if (isset($fenced[array_search(APPROVED_STABLE_LINE, $lines, true)])) {
+        return 'the Stable absence line must be outside code fences';
     }
 
     return null;

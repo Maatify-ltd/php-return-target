@@ -437,6 +437,90 @@ MARKDOWN
 expect_rejected_rewrite README.md 'Missing unpublished statement' 'README does not declare' \
     's/At qualification, `9\.8\.7-rc\.1` is unpublished\. //'
 
+# F28-10: qualifying lines must be visible, top-level Markdown, not hidden in comments, raw HTML, or fences.
+readme_comment="${readme_reason}line 8 uses an HTML comment, declaration, or incomplete tag"
+readme_raw_html="${readme_reason}line 8 uses raw HTML outside the allowed tags and attributes"
+
+expect_rejected_rewrite README.md 'Install block hidden in an HTML comment' "$readme_comment" \
+    's/^(```shell\n.*?\n```)$/<!--\n$1\n-->/ms'
+
+expect_rejected_rewrite README.md 'Install block inside a longer outer fence' \
+    "${readme_reason}line 8 is not an unindented three-backtick fence" 's/^(```shell\n.*?\n```)$/````markdown\n$1\n````/ms'
+
+expect_rejected_rewrite README.md 'Install block inside an outer fence' \
+    "${readme_reason}line 9 opens a fence inside another fence" 's/^(```shell\n.*?\n```)$/```text\n$1\n```/ms'
+
+expect_rejected_rewrite README.md 'README markers hidden in an HTML comment' \
+    "${readme_reason}line 3 uses an HTML comment, declaration, or incomplete tag" \
+    's/^(\*\*Release artifact target.*?is unpublished\.)/<!--\n$1\n-->/ms'
+
+expect_rejected_rewrite README.md 'README target marker inside a code fence' \
+    "${readme_reason}the target marker line must be outside code fences" 's/^(\*\*Release artifact target.*)$/```text\n$1\n```/m'
+
+expect_rejected_rewrite README.md 'Unpublished statement inside a code fence' \
+    "${readme_reason}the unpublished statement must be outside code fences" 's/^(At qualification.*)$/```text\n$1\n```/m'
+
+expect_rejected_rewrite README.md 'Install block in a collapsed details element' "$readme_raw_html" \
+    's/^(```shell\n.*?\n```)$/<details>\n\n$1\n\n<\/details>/ms'
+
+expect_rejected_rewrite README.md 'Install block in a hidden div' "$readme_raw_html" \
+    's/^(```shell\n.*?\n```)$/<div align="center" hidden>\n\n$1\n\n<\/div>/ms'
+
+expect_rejected_rewrite README.md 'Install block in a div hidden by style' "$readme_raw_html" \
+    's/^(```shell\n.*?\n```)$/<div style="display:none">\n\n$1\n\n<\/div>/ms'
+
+expect_rejected_rewrite README.md 'Install block after a tag split across lines' "$readme_comment" \
+    's/^(```shell\n.*?\n```)$/<div\nhidden>\n\n$1\n\n<\/div>/ms'
+
+expect_rejected_presentation README.md 'Tilde code fence' \
+    "${readme_reason}line 22 is not an unindented three-backtick fence" <<'MARKDOWN'
+
+~~~
+composer validate
+~~~
+MARKDOWN
+
+expect_rejected_presentation README.md 'Indented code fence' \
+    "${readme_reason}line 22 is not an unindented three-backtick fence" <<'MARKDOWN'
+
+   ```text
+   example
+   ```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Unclosed code fence' "${readme_reason}a code fence is not closed" <<'MARKDOWN'
+
+```text
+unfinished example
+MARKDOWN
+
+expect_rejected_rewrite SECURITY.md 'SECURITY markers hidden in an HTML comment' \
+    "${security_reason}line 3 uses an HTML comment, declaration, or incomplete tag" \
+    's/^(Release artifact target:.*\nNo Stable.*)$/<!--\n$1\n-->/m'
+
+expect_rejected_rewrite SECURITY.md 'SECURITY target marker inside a code fence' \
+    "${security_reason}the target marker line must be outside code fences" \
+    's/^(Release artifact target:.*\nNo Stable.*)$/```text\n$1\n```/m'
+
+expect_rejected_rewrite SECURITY.md 'Stable absence line inside a code fence' \
+    "${security_reason}the Stable absence line must be outside code fences" 's/^(No Stable.*)$/```text\n$1\n```/m'
+
+expect_accepted_presentation README.md 'Allowed layout HTML and HTML-like text inside code fences' <<'MARKDOWN'
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://example.invalid/logo-dark.svg">
+  <img alt="Logo" src="https://example.invalid/logo.svg">
+</picture>
+</div>
+
+Engineered by the maintainers<br>
+
+```text
+<!-- <details hidden> is plain text inside a fence -->
+```
+MARKDOWN
+
 expect_accepted_presentation README.md 'Neutral Composer text and a similarly named package' <<'MARKDOWN'
 
 Run `composer validate` before tagging.

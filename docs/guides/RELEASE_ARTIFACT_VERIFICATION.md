@@ -63,7 +63,26 @@ fails. This includes negated and conditional wording. The contract applies to
 this package while it has no Stable support line. It does not apply to the
 published SECURITY or README on main, or to the historical artifact below.
 
-The checks cannot prove every claim in these files. They miss wording that
+Both files must also follow these layout rules, so that the required lines are
+visible as written:
+
+- Every code fence is an unindented line of exactly three backticks, optionally
+  followed by a language name. Tilde fences, indented fences, and longer
+  fences fail. Fences open and close in order and do not nest, and every fence
+  closes before the end of the file.
+- The README marker and unpublished statement, and both SECURITY lines, are
+  outside code fences. The install block opens its own fence.
+- Outside code fences, raw HTML is limited to the `div`, `picture`, `source`,
+  `img`, and `br` tags, with only the `align`, `media`, `srcset`, `alt`, and
+  `src` attributes. Attribute values use double quotes, and each tag closes
+  on the line where it starts. HTML comments, declarations, other tags such as `details`, and
+  other attributes such as `hidden` or `style` fail. This also applies to
+  HTML-like text in prose or inline code, and to autolinks written as
+  `<https://...>`. Text inside code fences is not checked for HTML.
+
+The checks cannot prove every claim in these files. They do not render Markdown,
+so they miss other ways to hide or obscure the required lines that use only the
+allowed syntax. They also miss wording that
 avoids the matched words, such as a synonym for Stable, and references resolved
 at runtime. Review the extracted release-facing files for the same SHA and
 target, including all publication and support wording, PHP requirements, and
