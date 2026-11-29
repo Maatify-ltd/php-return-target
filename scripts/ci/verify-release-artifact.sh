@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $# != 2 || ! $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$ ||
+    ! $2 =~ ^[0-9a-f]{40}$ ]]; then
+    echo 'Usage: verify-release-artifact.sh <exact-rc> <candidate-sha>' >&2
+    exit 1
+fi
+
+target=$1
+sha=$2
 root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
-target=1.0.0-rc.3
-mode="${2:-candidate}"
-case "$mode" in
-    candidate|published) ;;
-    *) printf 'Unknown archive verification mode: %s\n' "$mode" >&2; exit 1 ;;
-esac
-sha="$(git -C "$root" rev-parse --verify "${1:-HEAD}^{commit}")"
+export GIT_NO_REPLACE_OBJECTS=1
+if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
+    echo "Expected the SHA of a candidate commit: $sha" >&2
+    exit 1
+fi
+
 work="$(mktemp -d)"
 finish() {
     local status=$?
@@ -39,13 +46,29 @@ for format in git composer; do
     unexpected="$(find "$artifact" \( -name vendor -o -name composer.lock -o -name .git \
         -o -name .idea -o -name .env -o -name '.env.*' -o -name auth.json -o -name '*.pem' -o -name '*.key' \) -print)"
     test -z "$unexpected" || { printf '%s archive has unexpected files:\n%s\n' "$format" "$unexpected" >&2; exit 1; }
-    grep -Fx "composer require maatify/php-return-target:$target@RC" "$artifact/README.md"
-    if [[ "$mode" == candidate ]]; then
-        grep -Fx "## [$target]" "$artifact/CHANGELOG.md"
-        grep -F "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md"
-    else
-        grep -Fx "## [$target] - 2026-11-15" "$artifact/CHANGELOG.md"
-        grep -F "[\`$target\` is the published Release Candidate on Packagist]" "$artifact/SECURITY.md"
+    php -r '
+        $manifest = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+        exit(($manifest["name"] ?? null) === "maatify/php-return-target" ? 0 : 1);
+    ' "$artifact/composer.json"
+
+    install_commands="$(grep -E '(^|[[:space:]])composer[[:space:]].*require[[:space:]].*maatify/php-return-target' "$artifact/README.md" || true)"
+    if ! grep -Fxq "**Release artifact target — \`$target\` (Release Candidate)**" "$artifact/README.md" ||
+        ! grep -Fq "At qualification, \`$target\` is unpublished." "$artifact/README.md" ||
+        [[ "$install_commands" != "composer require maatify/php-return-target:$target@RC" ]]; then
+        echo "$format archive README does not declare the exact unpublished RC and its install target." >&2
+        exit 1
+    fi
+    expected_headings="$(printf '## [Unreleased]\n## [%s]' "$target")"
+    headings="$(awk '/^## \[/ { print; if (++headings == 2) exit }' "$artifact/CHANGELOG.md")"
+    target_headings="$(grep -F "## [$target]" "$artifact/CHANGELOG.md" || true)"
+    if [[ "$headings" != "$expected_headings" || "$target_headings" != "## [$target]" ]]; then
+        echo "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased." >&2
+        exit 1
+    fi
+    if ! grep -Fq "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md" ||
+        ! grep -Fq 'No Stable release or Stable support line exists.' "$artifact/SECURITY.md"; then
+        echo "$format archive SECURITY does not declare the exact RC and absence of Stable support." >&2
+        exit 1
     fi
     printf '[release-artifact] %s archive passed structural checks\n' "$format"
 done

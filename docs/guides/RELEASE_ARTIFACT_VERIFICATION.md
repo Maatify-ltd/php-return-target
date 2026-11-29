@@ -1,24 +1,49 @@
 # Release Artifact Verification
 
-Run from a Git checkout with Bash, Composer, PHP, and tar available:
+Use Bash, Composer, PHP, Git, and tar. The repository's archive verifier takes
+an exact Release Candidate version and the full SHA of a candidate commit.
+
+## New release candidate
+
+Run the verifier from the repository checkout, supplying the selected target and
+the candidate SHA from main.
 
 ```bash
-bash scripts/ci/verify-release-artifact.sh <candidate-sha>
+bash scripts/ci/verify-release-artifact.sh "$release_target" "$candidate_sha"
 ```
 
-The command builds and extracts Git and Composer archives from the exact commit,
-compares the full `src/` tree in each archive with the candidate checkout,
-checks the other required files and target markers, and records the release target,
-full SHA, and outcome. Quality runs the same command on the pull request head
-or on the pushed commit with `published` as the second argument for checkout
-documentation synchronized after publication. The default candidate mode
-checks the undated heading and qualification wording on the release commit.
-Use the actual candidate on `main` for release qualification.
+Dispatch the CI workflow on main with the same exact version in
+`release_target`. Quality checks the dispatch SHA and runs the verifier against
+it. Confirm that SHA is the selected candidate and record the archive step and
+Final Gate outcomes for the same run. Dispatch with an empty input for ordinary
+CI. Preview verification on another commit does not qualify a release.
 
-Review the extracted README, CHANGELOG, SECURITY, LICENSE, Composer manifest, and
-consumer documentation for the same SHA. For `1.0.0-rc.3`, check the exact
-install target, publication facts scoped to qualification, the undated
-CHANGELOG entry, and consistency with the PHP constraints and license. Record
-that semantic review with the structural checks. Use
-[Published Artifact Verification](PUBLISHED_ARTIFACT_VERIFICATION.md) for the
-separate check through Packagist after publication.
+The verifier compares Git and Composer archives against the commit. It checks
+runtime bytes, required files, package identity, the README target and
+install command, the undated CHANGELOG entry, and the SECURITY RC markers.
+Review the extracted release-facing files for the same SHA, including actual
+publication and support wording, PHP requirements, and license consistency.
+Record the semantic review alongside the structural evidence.
+
+## Historical artifact for v1.0.0-rc.3
+
+Run from a current checkout, supplying the path to a separate, clean checkout
+of the existing release tag.
+
+```bash
+bash scripts/ci/verify-historical-release-artifact.sh "$historical_checkout" \
+    1.0.0-rc.3 refs/tags/v1.0.0-rc.3 22100b0581600ee51c89f08f93aaf2662023d994
+```
+
+The Historical Release Artifact CI job uses the same guard. It checks the tag
+and checkout against the independently recorded
+[qualified SHA](https://github.com/Maatify-ltd/php-return-target/pull/24#issuecomment-6885044910),
+then runs the verifier from that checkout. The recorded result includes the
+target, tag, qualified SHA, and verifier reference.
+
+Run the deterministic release-verification regressions locally with
+`bash scripts/ci/test-release-artifact-verification.sh`. Quality runs the same
+command. The test creates its own temporary Git and Composer inputs.
+
+Use [Published Artifact Verification](PUBLISHED_ARTIFACT_VERIFICATION.md) to
+check the actual Packagist distribution after publication.
