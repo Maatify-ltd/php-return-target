@@ -30,7 +30,7 @@ case "$version" in
 esac
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-repo="$(git rev-parse --show-toplevel)"
+repo="$(git -C "$script_dir" rev-parse --show-toplevel)" || fail "$script_dir is not inside a Git checkout"
 tag_sha="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/v$version^{commit}")" \
     || fail "tag v$version is missing from this checkout"
 [[ "$tag_sha" == "$sha" ]] || fail "tag v$version is $tag_sha, not the qualified SHA $sha"
@@ -66,7 +66,9 @@ composer_isolated() {
 }
 
 printf '[published-artifact] package %s, version %s, qualified SHA %s\n' "$package" "$version" "$sha"
-printf '[published-artifact] %s\n' "$(composer_isolated --version 2>/dev/null | grep '^Composer version')"
+composer_version="$(composer_isolated --version 2>/dev/null | grep -m1 '^Composer version' || true)"
+[[ -n "$composer_version" ]] || fail 'could not record the Composer version'
+printf '[published-artifact] %s\n' "$composer_version"
 
 preferred_install="$(composer_isolated config preferred-install)"
 vendor_dir="$(composer_isolated config vendor-dir)"
@@ -91,6 +93,14 @@ for file in composer.json README.md LICENSE CHANGELOG.md SECURITY.md \
     examples/basic_usage.php llms.txt; do
     [[ -f "$installed/$file" ]] || fail "installed package is missing $file"
 done
+# The archive comparison cannot see files that export rules drop from both sides, so check the
+# runtime sources against the tag's tree directly.
+runtime_files=0
+while IFS= read -r file; do
+    [[ -f "$installed/$file" ]] || fail "installed package is missing runtime file $file"
+    runtime_files=$((runtime_files + 1))
+done < <(git -C "$repo" ls-tree -r --name-only "$sha" -- src)
+[[ "$runtime_files" -gt 0 ]] || fail "the tag has no runtime files under src"
 [[ ! -e "$installed/vendor" ]] || fail 'installed package bundles a vendor directory'
 [[ ! -e "$installed/composer.lock" ]] || fail 'installed package bundles composer.lock'
 

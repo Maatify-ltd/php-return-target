@@ -1,8 +1,9 @@
 # Published Artifact Verification
 
-Run this command from a checkout that has the release tag, using Bash, a
-supported PHP version, Composer, Git, tar, and diff. Pass the exact published
-version and the full qualified SHA.
+Run this command with the script from a checkout that has the release tag,
+using Bash, a supported PHP version, Composer, Git, tar, and diff. The script
+uses the checkout it belongs to, from any working directory. Pass the exact
+published version and the full qualified SHA.
 
 ```bash
 bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha"
@@ -18,7 +19,8 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   mode. The root disables plugins and scripts, pins Packagist as the only
   repository, and sets `preferred-install` to `dist`.
 - **Recorded inputs.** The output records the Composer version and the
-  effective `preferred-install`, `vendor-dir`, and repository.
+  effective `preferred-install`, `vendor-dir`, and repository. The command
+  fails when it cannot record the Composer version.
 - **Channel and mode.** The channel metadata for the exact version must expose
   a `dist` whose reference is the qualified SHA, and any exposed `source` must
   have the same reference. Composer's `vendor/composer/installed.json` must
@@ -28,14 +30,23 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   source-only decision record, so a channel without a `dist` also fails.
 - **Content.** The installed package must match the Git archive of the
   qualified SHA file for file, contain the required release-facing and
-  consumer files, and bundle no `vendor` directory or `composer.lock`.
+  consumer files, and bundle no `vendor` directory or `composer.lock`. Every
+  file under `src` in the tag's tree must also be installed, so an export rule
+  that drops runtime files from both the archive and the dist still fails.
+
+Because the environment is empty, Composer downloads the GitHub dist without
+credentials. If the download is rate limited and Composer falls back to source,
+the command fails. Run it again later rather than passing a token through the
+environment.
 
 The command prints the evidence to keep: package, version, installation mode,
 install path, `dist` type, URL, and reference, `source` reference, and the
 number of matching files.
 
-Review the installed Composer metadata, README, CHANGELOG, SECURITY, LICENSE,
-Package Reference, usage guide, and examples. Record the command output, the
+The command does not judge release-facing wording. Review the installed
+Composer metadata, README, CHANGELOG, SECURITY, LICENSE, Package Reference,
+usage guide, and examples for consistency with the exact version, with no
+earlier release presented as current and no false publication claim. Record the command output, the
 archive comparison, and any presentation differences. The Consumer
 Verification Harness checks runtime behavior separately.
 
