@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Published Artifact Verification, as described in docs/guides/PUBLISHED_ARTIFACT_VERIFICATION.md.
+# Installs the exact published version into a fresh, isolated Composer root and proves that
+# Composer installed the dist artifact for the qualified tag and that its content matches the tag.
+set -euo pipefail
+
+package=maatify/php-return-target
+
+usage() {
+    printf 'Usage: %s <exact-version> <qualified-sha>\n' "$0" >&2
+    exit 2
+}
+
+fail() {
+    printf '[published-artifact] FAIL: %s\n' "$1" >&2
+    exit 1
+}
+
+[[ $# -eq 2 ]] || usage
+version=$1
+sha=$2
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || usage
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
+
+case "$version" in
+    *-alpha.*) stability_flag=@alpha ;;
+    *-beta.*) stability_flag=@beta ;;
+    *-rc.*) stability_flag=@RC ;;
+    *) stability_flag= ;;
+esac
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+repo="$(git rev-parse --show-toplevel)"
+tag_sha="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/v$version^{commit}")" \
+    || fail "tag v$version is missing from this checkout"
+[[ "$tag_sha" == "$sha" ]] || fail "tag v$version is $tag_sha, not the qualified SHA $sha"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/expected" "$work/consumer" "$work/home"
+git -C "$repo" archive "$sha" | tar -xf - -C "$work/expected"
+
+# Pin the channel and the install preference in the fresh root instead of inheriting them.
+cat > "$work/consumer/composer.json" <<'JSON'
+{
+    "minimum-stability": "stable",
+    "repositories": [
+        {"packagist.org": false},
+        {"type": "composer", "url": "https://repo.packagist.org"}
+    ],
+    "config": {
+        "allow-plugins": false,
+        "preferred-install": "dist",
+        "vendor-dir": "vendor"
+    }
+}
+JSON
+
+# Start Composer from an empty environment, so inherited variables such as COMPOSER,
+# COMPOSER_VENDOR_DIR, COMPOSER_AUTH, or proxy settings cannot change the manifest, the install
+# path, repository resolution, or the install mode. Only PATH and isolated directories are passed.
+composer_isolated() {
+    env -i PATH="$PATH" HOME="$work/home" \
+        COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" \
+        composer --no-plugins --no-scripts --no-interaction --working-dir="$work/consumer" "$@"
+}
+
+printf '[published-artifact] package %s, version %s, qualified SHA %s\n' "$package" "$version" "$sha"
+printf '[published-artifact] %s\n' "$(composer_isolated --version 2>/dev/null | grep '^Composer version')"
+
+preferred_install="$(composer_isolated config preferred-install)"
+vendor_dir="$(composer_isolated config vendor-dir)"
+printf '[published-artifact] effective config: preferred-install=%s vendor-dir=%s repository=https://repo.packagist.org\n' \
+    "$preferred_install" "$vendor_dir"
+[[ "$preferred_install" == dist && "$vendor_dir" == vendor ]] \
+    || fail 'the isolated Composer root does not use the controlled configuration'
+
+composer_isolated show --all --format=json "$package" "$version" > "$work/metadata.json" \
+    || fail "the channel does not resolve $package $version"
+composer_isolated require "$package:$version$stability_flag" --prefer-install=dist --no-progress \
+    || fail "Composer could not install $package $version"
+
+php "$script_dir/check-published-artifact-evidence.php" \
+    "$work/metadata.json" "$work/consumer/vendor/composer/installed.json" "$work/consumer/composer.lock" \
+    "$package" "$version" "$sha"
+
+installed="$work/consumer/vendor/$package"
+diff -qr "$work/expected" "$installed" || fail "installed content differs from the archive of $sha"
+for file in composer.json README.md LICENSE CHANGELOG.md SECURITY.md \
+    RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md \
+    examples/basic_usage.php llms.txt; do
+    [[ -f "$installed/$file" ]] || fail "installed package is missing $file"
+done
+[[ ! -e "$installed/vendor" ]] || fail 'installed package bundles a vendor directory'
+[[ ! -e "$installed/composer.lock" ]] || fail 'installed package bundles composer.lock'
+
+printf '[published-artifact] installed content matches the archive of %s (%s files)\n' \
+    "$sha" "$(find "$installed" -type f | wc -l | tr -d ' ')"
+printf '[published-artifact] PASS: %s %s installed from dist at %s\n' "$package" "$version" "$sha"

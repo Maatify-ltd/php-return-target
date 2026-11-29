@@ -1,42 +1,52 @@
 # Published Artifact Verification
 
-Run these commands from a checkout with the release tag, using Bash, a
-supported PHP version, Composer, Git, jq, tar, and diff.
+Run this command from a checkout that has the release tag, using Bash, a
+supported PHP version, Composer, Git, tar, and diff. Pass the exact published
+version and the full qualified SHA.
 
 ```bash
-set -eu
-ref=22100b0581600ee51c89f08f93aaf2662023d994
-test "$(git rev-parse 'v1.0.0-rc.3^{commit}')" = "$ref"
-work=$(mktemp -d)
-mkdir "$work/expected" "$work/consumer"
-git archive "$ref" > "$work/expected.tar"
-tar -xf "$work/expected.tar" -C "$work/expected"
-cd "$work/consumer"
-printf '%s\n' '{"minimum-stability":"stable"}' > composer.json
-export COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache"
-composer --no-plugins --no-scripts require maatify/php-return-target:1.0.0-rc.3@RC --prefer-dist --no-interaction
-jq -e --arg ref "$ref" '
-  .packages[] | select(.name == "maatify/php-return-target" and .version == "v1.0.0-rc.3")
-  | select(."installation-source" == "dist" and .source.reference == $ref and .dist.reference == $ref)
-  | {name, version, "installation-source", "install-path", source, dist}
-' vendor/composer/installed.json
-installed=vendor/maatify/php-return-target
-diff -qr "$work/expected" "$installed"
-for file in composer.json README.md LICENSE CHANGELOG.md SECURITY.md \
-  RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md \
-  examples/basic_usage.php llms.txt; do
-  test -f "$installed/$file"
-done
-test ! -e "$installed/vendor"
-test ! -e "$installed/composer.lock"
+bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha"
 ```
 
+The command fails closed. It checks that tag `v<version>` points to the
+qualified SHA, then installs the exact version into a fresh Composer root:
+
+- **Isolation.** Composer starts from an empty environment with its own
+  temporary home, cache, and project root. Inherited variables such as
+  `COMPOSER`, `COMPOSER_VENDOR_DIR`, `COMPOSER_AUTH`, and proxy settings cannot
+  change the manifest, the install path, repository resolution, or the install
+  mode. The root disables plugins and scripts, pins Packagist as the only
+  repository, and sets `preferred-install` to `dist`.
+- **Recorded inputs.** The output records the Composer version and the
+  effective `preferred-install`, `vendor-dir`, and repository.
+- **Channel and mode.** The channel metadata for the exact version must expose
+  a `dist` whose reference is the qualified SHA, and any exposed `source` must
+  have the same reference. Composer's `vendor/composer/installed.json` must
+  report `installation-source` as `dist`, with the same version and the same
+  `dist` and `source` as the channel and `composer.lock`. A source install,
+  including one after a failed dist download, fails. This package has no
+  source-only decision record, so a channel without a `dist` also fails.
+- **Content.** The installed package must match the Git archive of the
+  qualified SHA file for file, contain the required release-facing and
+  consumer files, and bundle no `vendor` directory or `composer.lock`.
+
+The command prints the evidence to keep: package, version, installation mode,
+install path, `dist` type, URL, and reference, `source` reference, and the
+number of matching files.
+
 Review the installed Composer metadata, README, CHANGELOG, SECURITY, LICENSE,
-Package Reference, usage guide, and examples. Record the installation mode,
-references, archive comparison, and any presentation differences. The Consumer
+Package Reference, usage guide, and examples. Record the command output, the
+archive comparison, and any presentation differences. The Consumer
 Verification Harness checks runtime behavior separately.
 
+Run the deterministic regressions for this command locally with
+`bash scripts/ci/test-published-artifact-verification.sh`. Quality runs the
+same command. The test replaces Composer with a fixture and needs no network.
+
 ## Recorded result for v1.0.0-rc.3
+
+The result below was recorded with the earlier inline commands of this guide,
+on the same reference. It remains the evidence for `v1.0.0-rc.3`.
 
 Composer installed the exact published RC via dist in a clean project on PHP
 8.4.27. All 75 files matched the tagged archive, release presentation passed,
