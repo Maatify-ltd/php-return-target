@@ -91,6 +91,8 @@ composer require maatify/php-return-target:9.8.7-rc.1@RC
 
 An equivalent command is `composer --no-plugins require "maatify/php-return-target:9.8.7-rc.1@RC"`.
 The sample tool installs separately via `composer require maatify/php-return-target-examples:1.0.0`.
+The alias form `composer r maatify/php-return-target:9.8.7-rc.1@RC` installs the same target.
+A quoted separator stays in its value: `composer require --working-dir="/tmp/example;dir" maatify/php-return-target:9.8.7-rc.1@RC`.
 
 ```bash
 composer require acme/example # separate from maatify/php-return-target
@@ -162,6 +164,43 @@ MARKDOWN
 expect_rejected_presentation README.md 'Conflicting operands in one Composer command' 'README does not declare' <<'MARKDOWN'
 
 `composer require maatify/php-return-target:9.8.7-rc.1@RC maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install through the require alias' 'README does not declare' <<'MARKDOWN'
+
+`composer r maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install through a require abbreviation' 'README does not declare' <<'MARKDOWN'
+
+```bash
+composer -n req maatify/php-return-target:9.8.7-rc.2@RC
+```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting global install' 'README does not declare' <<'MARKDOWN'
+
+`composer global require maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting abbreviated global install' 'README does not declare' <<'MARKDOWN'
+
+`composer -d /tmp/example g requir maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install after a quoted separator option' 'README does not declare' <<'MARKDOWN'
+
+Alternatively, run `composer require --working-dir="/tmp/example;dir" maatify/php-return-target:9.8.7-rc.2@RC`.
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install after a quoted separator value' 'README does not declare' <<'MARKDOWN'
+
+`composer --working-dir '/tmp/a&b|c' require maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install after a chained command' 'README does not declare' <<'MARKDOWN'
+
+`composer validate && composer require maatify/php-return-target:9.8.7-rc.2@RC`
 MARKDOWN
 
 expect_rejected_presentation CHANGELOG.md 'Duplicated dated heading' 'CHANGELOG does not contain' <<'MARKDOWN'
