@@ -111,7 +111,9 @@ The repository defines local and CI gates for Composer validation, Composer 2.10
 
 Before running the local checks, run `php scripts/ci/check-php-patch-floor.php 8.4`
 or pass `8.5` for PHP 8.5. The check prints the installed PHP version and
-enforces the CI patch floor for the selected minor.
+requires an unsuffixed Stable release at or above the selected minor’s patch
+floor. Run `php scripts/ci/check-php-patch-floor.php --self-test` to verify the
+floor and stability checks with synthetic interpreter versions.
 
 Latest-compatible local sequence:
 
@@ -147,7 +149,14 @@ composer test:system
 composer check:examples
 ```
 
-Restore latest-compatible dependencies and rerun the final applicable local sequence after the lowest check. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4` and `8.5`; its `Final Gate` aggregates `quality`, `tests`, `lowest`, `consumer-verification`, and `workflow-lint`.
+Restore latest-compatible dependencies and rerun the final applicable local sequence after the lowest check. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4` and `8.5`. Its `Final Gate` aggregates quality, tests,
+lowest-dependency resolution, consumer verification, workflow lint, and
+historical release artifact verification.
+
+On PHP 8.5, run `bash scripts/ci/test-per-cs-31-delta.sh` to check the composed
+formatter and supplemental verifier against the pipe syntax fixtures. See
+[Release Artifact Verification](docs/guides/RELEASE_ARTIFACT_VERIFICATION.md)
+for the local archive checks.
 
 ## License
 
