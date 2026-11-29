@@ -45,7 +45,27 @@ tag_sha="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/v$version^{commi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/expected" "$work/consumer" "$work/home"
-git -C "$repo" archive "$sha" | tar -xf - -C "$work/expected"
+
+# Every tool runs from an empty environment with an isolated home, so inherited variables such as
+# COMPOSER, COMPOSER_VENDOR_DIR, COMPOSER_AUTH, proxy settings, or Git configuration cannot change
+# the manifest, the install path, repository resolution, the install mode, or the reference.
+isolated() {
+    env -i PATH="$PATH" HOME="$work/home" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 \
+        COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" "$@"
+}
+
+# Build the reference from a fresh clone of the qualified SHA, not from this checkout: local Git
+# configuration and .git/info/attributes could otherwise drop files from the reference archive.
+# Export rules committed in the tree still apply. The same clone runs the qualification contract.
+qualified="$work/qualified"
+{ isolated git init --quiet "$qualified" \
+    && isolated git -C "$qualified" fetch --quiet --no-tags "$repo" "$sha" \
+    && isolated git -C "$qualified" checkout --quiet --detach "$sha"; } \
+    || fail "could not clone the qualified SHA $sha into an isolated checkout"
+[[ "$(isolated git -C "$qualified" rev-parse --verify 'HEAD^{commit}')" == "$sha" ]] \
+    || fail "the isolated clone is not at the qualified SHA $sha"
+isolated git -C "$qualified" archive "$sha" | tar -xf - -C "$work/expected" \
+    || fail "could not archive $sha from the isolated checkout"
 
 # Pin the channel and the install preference in the fresh root instead of inheriting them.
 cat > "$work/consumer/composer.json" <<'JSON'
@@ -63,13 +83,6 @@ cat > "$work/consumer/composer.json" <<'JSON'
 }
 JSON
 
-# Start Composer from an empty environment, so inherited variables such as COMPOSER,
-# COMPOSER_VENDOR_DIR, COMPOSER_AUTH, or proxy settings cannot change the manifest, the install
-# path, repository resolution, or the install mode. Only PATH and isolated directories are passed.
-isolated() {
-    env -i PATH="$PATH" HOME="$work/home" GIT_NO_REPLACE_OBJECTS=1 \
-        COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" "$@"
-}
 composer_isolated() {
     isolated composer --no-plugins --no-scripts --no-interaction --working-dir="$work/consumer" "$@"
 }
@@ -108,20 +121,16 @@ runtime_files=0
 while IFS= read -r file; do
     [[ -f "$installed/$file" ]] || fail "installed package is missing runtime file $file"
     runtime_files=$((runtime_files + 1))
-done < <(git -C "$repo" ls-tree -r --name-only "$sha" -- src)
+done < <(isolated git -C "$qualified" ls-tree -r --name-only "$sha" -- src)
 [[ "$runtime_files" -gt 0 ]] || fail "the tag has no runtime files under src"
 [[ ! -e "$installed/vendor" ]] || fail 'installed package bundles a vendor directory'
 [[ ! -e "$installed/composer.lock" ]] || fail 'installed package bundles composer.lock'
 
 printf '[published-artifact] installed content matches the archive of %s (%s files)\n' \
     "$sha" "$(find "$installed" -type f | wc -l | tr -d ' ')"
-# The installed bytes equal the archive of $sha, so the qualification contract recorded at $sha
-# applies to them. Run that SHA's own release artifact verifier from a clean clone, so each release
-# is held to its own contract rather than to the one in this checkout.
-qualified="$work/qualified"
-git init --quiet "$qualified"
-git -C "$qualified" fetch --quiet --no-tags "$repo" "$sha"
-git -C "$qualified" checkout --quiet --detach "$sha"
+# The installed bytes equal the archive of $sha from the isolated clone, so the qualification
+# contract recorded at $sha applies to them. Run that SHA's own release artifact verifier in the
+# same clone, so each release is held to its own contract rather than to the one in this checkout.
 [[ -f "$qualified/scripts/ci/verify-release-artifact.sh" ]] \
     || fail "$sha records no scripts/ci/verify-release-artifact.sh qualification verifier"
 # 1.0.0-rc.3 predates the target argument: its verifier names its own target.

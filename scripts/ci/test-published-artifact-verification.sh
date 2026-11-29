@@ -321,6 +321,30 @@ expect_failure 'Replacement object for the qualified commit' 'installed content 
     "$version" "$base_sha"
 git -C "$repo" replace -d "$base_sha" >/dev/null
 
+# Local overrides in the caller's checkout must not shape the reference. With an export-ignore rule
+# in .git/info/attributes or in a core.attributesFile, a dist that lacks the file must still fail,
+# and the complete dist must still pass. Export rules committed in the tree still apply.
+use_release "$base_sha"
+rm "$control/package/scripts/ci/check-published-artifact-evidence.php"
+expect_failure 'Dist without a file that only a local attributes rule drops (no override)' \
+    'installed content differs from the archive' "$version" "$base_sha"
+mkdir -p "$repo/.git/info"
+printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$repo/.git/info/attributes"
+expect_failure 'Dist without a file that .git/info/attributes drops locally' \
+    'installed content differs from the archive' "$version" "$base_sha"
+rm "$repo/.git/info/attributes"
+use_release "$base_sha"
+printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$repo/.git/info/attributes"
+expect_pass 'Complete dist despite a local .git/info/attributes override'
+rm "$repo/.git/info/attributes"
+printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$scratch/local-attributes"
+use_release "$base_sha"
+rm "$control/package/scripts/ci/check-published-artifact-evidence.php"
+git -C "$repo" config core.attributesFile "$scratch/local-attributes"
+expect_failure 'Dist without a file that a local core.attributesFile drops' \
+    'installed content differs from the archive' "$version" "$base_sha"
+git -C "$repo" config --unset core.attributesFile
+
 # Each document is committed and tagged, and the dist equals its archive, so only the qualification
 # contract recorded at that SHA can reject it.
 competing_install() {

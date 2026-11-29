@@ -16,6 +16,12 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   repository variables such as `GIT_DIR` and `GIT_REPLACE_REF_BASE` and sets
   `GIT_NO_REPLACE_OBJECTS`, as the historical release verifier does. A local
   replacement object cannot stand in for the qualified commit.
+- **Isolated reference.** The command clones the qualified SHA into a fresh
+  checkout from an empty environment, with no system or global Git
+  configuration. It builds the reference archive and the list of runtime files
+  from that clone. Local configuration of the calling checkout, such as
+  `.git/info/attributes` or `core.attributesFile`, cannot drop files from the
+  reference. Export rules committed in the tree still apply.
 
 - **Isolation.** Composer starts from an empty environment with its own
   temporary home, cache, and project root. Inherited variables such as
@@ -41,7 +47,7 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   consumer files, and bundle no `vendor` directory or `composer.lock`. Every
   file under `src` in the tag's tree must also be installed, so an export rule
   that drops runtime files from both the archive and the dist still fails.
-- **Qualification contract.** The command clones the qualified SHA and runs
+- **Qualification contract.** In the same isolated clone, the command runs
   that SHA's own `scripts/ci/verify-release-artifact.sh`. Because the installed
   files equal the archive of that SHA, the structural presentation contract the
   release was qualified under applies to the installed README, CHANGELOG, and
