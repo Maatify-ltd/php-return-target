@@ -97,7 +97,12 @@ A quoted separator stays in its value: `composer require --working-dir="/tmp/exa
 ```bash
 composer require acme/example # separate from maatify/php-return-target
 composer require maatify/php-return-target:9.8.7-rc.1@RC # install maatify/php-return-target
+composer require psr/clock:1.0.0 # Do not run composer require maatify/php-return-target:9.8.7-rc.2@RC
+composer require --working-dir="maatify/php-return-target" psr/clock:1.0.0
+composer require maatify/php-return-target 9.8.7-rc.1@RC >install.log 2>&1
 ```
+
+Composer's archive command is not an install step.
 MARKDOWN
 printf '## [Unreleased]\n\n## [%s]\n' "$target" > "$candidate/CHANGELOG.md"
 printf 'Release artifact target: `%s` (Release Candidate).\nNo Stable release or Stable support line exists.\n' \
@@ -112,7 +117,25 @@ candidate_sha="$(git -C "$candidate" rev-parse HEAD)"
 candidate_check=(bash "$candidate/$verifier" "$target")
 "${candidate_check[@]}" "$candidate_sha"
 expect_rejection 'Usage:' "${candidate_check[@]}" HEAD
-expect_rejection 'README does not declare' bash "$candidate/$verifier" '9.8.7-rc.2' "$candidate_sha"
+
+# The verifier checks both archives before deciding, so each must report its own rejection.
+expect_rejection_in_each_archive() {
+    local expected=$1 output format
+    shift
+    if output="$("$@" 2>&1)"; then
+        printf 'Expected rejection containing %s, got success:\n%s\n' "$expected" "$output" >&2
+        exit 1
+    fi
+    for format in git composer; do
+        if [[ "$output" != *"$format archive $expected"* ]]; then
+            printf 'Missing %s archive rejection for %s:\n%s\n' "$format" "$expected" "$output" >&2
+            exit 1
+        fi
+    done
+    printf 'Rejected in both archives: %s\n' "$expected"
+}
+
+expect_rejection_in_each_archive 'README does not declare' bash "$candidate/$verifier" '9.8.7-rc.2' "$candidate_sha"
 
 # Commit each invalid document so its archives are byte-identical to that specimen.
 expect_rejected_presentation() {
@@ -120,7 +143,7 @@ expect_rejected_presentation() {
     git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
     cat >> "$candidate/$file"
     git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
-    expect_rejection "$expected" "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+    expect_rejection_in_each_archive "$expected" "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
 }
 
 expect_rejected_presentation README.md 'Conflicting raw install command' 'README does not declare' <<'MARKDOWN'
@@ -203,6 +226,47 @@ expect_rejected_presentation README.md 'Conflicting install after a chained comm
 `composer validate && composer require maatify/php-return-target:9.8.7-rc.2@RC`
 MARKDOWN
 
+expect_rejected_presentation README.md 'Conflicting install through a quoted executable' 'README does not declare' <<'MARKDOWN'
+
+```bash
+"composer" require maatify/php-return-target:9.8.7-rc.2@RC
+```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install through a quoted PHAR' 'README does not declare' <<'MARKDOWN'
+
+`php "composer.phar" require maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install after a redirection' 'README does not declare' <<'MARKDOWN'
+
+```bash
+composer require >install.log maatify/php-return-target:9.8.7-rc.2@RC
+```
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting install through a path and descriptor redirection' 'README does not declare' <<'MARKDOWN'
+
+`/usr/local/bin/composer require 2>&1 maatify/php-return-target:9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Conflicting version in a separate operand' 'README does not declare' <<'MARKDOWN'
+
+`composer require maatify/php-return-target 9.8.7-rc.2@RC`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Install version from a shell expansion' 'README does not declare' <<'MARKDOWN'
+
+`composer require "maatify/php-return-target:$VERSION"`
+MARKDOWN
+
+expect_rejected_presentation README.md 'Install command with an unterminated quote' 'README does not declare' <<'MARKDOWN'
+
+```bash
+composer require 'maatify/php-return-target:9.8.7-rc.1@RC
+```
+MARKDOWN
+
 expect_rejected_presentation CHANGELOG.md 'Duplicated dated heading' 'CHANGELOG does not contain' <<'MARKDOWN'
 
 ## [9.8.7-rc.1] - 2026-01-01
@@ -212,7 +276,7 @@ git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY
 printf 'Release artifact target: `%s` (Release Candidate).\nStable support is now available.\n' \
     "$target" > "$candidate/SECURITY.md"
 git -C "$candidate" commit -qm 'Premature support claim without valid markers' -- README.md CHANGELOG.md SECURITY.md
-expect_rejection 'SECURITY does not declare' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+expect_rejection_in_each_archive 'SECURITY does not declare' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
 
 expect_rejected_presentation SECURITY.md 'Contradictory support claim alongside valid markers' 'SECURITY contradicts' <<'MARKDOWN'
 
@@ -228,4 +292,19 @@ MARKDOWN
 expect_rejected_presentation SECURITY.md 'Contradictory support claim for a named release line' 'SECURITY contradicts' <<'MARKDOWN'
 
 Stable support is now available for the 1.x release line.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Contradictory support claim for this package' 'SECURITY contradicts' <<'MARKDOWN'
+
+Stable support is now available for this package.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Contradictory support claim for a version range' 'SECURITY contradicts' <<'MARKDOWN'
+
+Stable support is now available for 1.x.
+MARKDOWN
+
+expect_rejected_presentation SECURITY.md 'Contradictory support claim with a non-release condition' 'SECURITY contradicts' <<'MARKDOWN'
+
+Stable releases are supported after all.
 MARKDOWN

@@ -21,14 +21,27 @@ CI. Preview verification on another commit does not qualify a release.
 The verifier compares Git and Composer archives against the commit. It checks
 runtime bytes, required files, package identity, the README target and
 install command, the undated CHANGELOG entry, and the SECURITY RC markers.
-The structural checks split Composer commands in fenced and inline code into
-shell words, keeping quoted separators inside their values. Every `require`
-command, including the `r` alias, abbreviated command names, and `global`, must
-name the package only with the exact target. The checks also reject direct
-claims that Stable support is already available. Review the
-extracted release-facing files for the same SHA, including all publication and
-support wording, PHP requirements, and license consistency. Record the
-semantic review alongside the structural evidence.
+The verifier runs the presentation checks on both archives before it decides,
+so each archive reports its own result.
+
+The README check reads each fenced code line and inline code span as shell
+input, and raw text from the word that names Composer. It applies shell quoting,
+comments, command separators, and redirections. It finds the Composer
+executable by name, including a quoted or path form and `composer.phar`. It
+resolves `require` through its `r` alias, abbreviations, and `global`, and
+skips option values. Each operand that names the package must carry exactly the
+target, written as `name:version`, `name=version`, or a separate version
+operand. An operand built from a shell expansion, or an unterminated quote near
+the package name, fails the check. Shell variables, functions, aliases, and
+here-documents are outside this check.
+
+The SECURITY check rejects present-tense statements that Stable support or a
+Stable release is active, available, enabled, published, supported, provided,
+or offered. It accepts such a statement only when the same sentence makes it
+conditional on a later publication or release. Neither check replaces the
+semantic review. Review the extracted release-facing files for the same SHA,
+including all publication and support wording, PHP requirements, and license
+consistency. Record the semantic review alongside the structural evidence.
 
 ## Historical artifact for v1.0.0-rc.3
 

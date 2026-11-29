@@ -31,6 +31,31 @@ git -C "$work/source" checkout --quiet --detach "$sha"
 git -C "$work/source" archive --format=tar "$sha" > "$work/git.tar"
 composer --no-plugins --no-scripts --working-dir="$work/source" archive --format=tar --dir="$work" --file=composer
 
+check_presentation() {
+    local format=$1 artifact=$2 expected_headings headings target_headings
+    if ! grep -Fxq "**Release artifact target — \`$target\` (Release Candidate)**" "$artifact/README.md" ||
+        ! grep -Fq "At qualification, \`$target\` is unpublished." "$artifact/README.md" ||
+        ! grep -Fxq "composer require maatify/php-return-target:$target@RC" "$artifact/README.md"; then
+        echo "$format archive README does not declare the exact unpublished RC and its install target." >&2
+        return 1
+    fi
+    expected_headings="$(printf '## [Unreleased]\n## [%s]' "$target")"
+    headings="$(awk '/^## \[/ { print; if (++headings == 2) exit }' "$artifact/CHANGELOG.md")"
+    target_headings="$(grep -F "## [$target]" "$artifact/CHANGELOG.md" || true)"
+    if [[ "$headings" != "$expected_headings" || "$target_headings" != "## [$target]" ]]; then
+        echo "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased." >&2
+        return 1
+    fi
+    if ! grep -Fq "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md" ||
+        ! grep -Fq 'No Stable release or Stable support line exists.' "$artifact/SECURITY.md"; then
+        echo "$format archive SECURITY does not declare the exact RC and absence of Stable support." >&2
+        return 1
+    fi
+    php "$script_dir/check-release-artifact-presentation.php" "$artifact/README.md" "$artifact/SECURITY.md" "$target" "$format" ||
+        return 1
+}
+
+presentation_failed=0
 for format in git composer; do
     artifact="$work/$format"
     mkdir "$artifact"
@@ -52,24 +77,12 @@ for format in git composer; do
         exit(($manifest["name"] ?? null) === "maatify/php-return-target" ? 0 : 1);
     ' "$artifact/composer.json"
 
-    if ! grep -Fxq "**Release artifact target — \`$target\` (Release Candidate)**" "$artifact/README.md" ||
-        ! grep -Fq "At qualification, \`$target\` is unpublished." "$artifact/README.md" ||
-        ! grep -Fxq "composer require maatify/php-return-target:$target@RC" "$artifact/README.md"; then
-        echo "$format archive README does not declare the exact unpublished RC and its install target." >&2
-        exit 1
+    if check_presentation "$format" "$artifact"; then
+        printf '[release-artifact] %s archive passed structural checks\n' "$format"
+    else
+        presentation_failed=1
     fi
-    expected_headings="$(printf '## [Unreleased]\n## [%s]' "$target")"
-    headings="$(awk '/^## \[/ { print; if (++headings == 2) exit }' "$artifact/CHANGELOG.md")"
-    target_headings="$(grep -F "## [$target]" "$artifact/CHANGELOG.md" || true)"
-    if [[ "$headings" != "$expected_headings" || "$target_headings" != "## [$target]" ]]; then
-        echo "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased." >&2
-        exit 1
-    fi
-    if ! grep -Fq "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md" ||
-        ! grep -Fq 'No Stable release or Stable support line exists.' "$artifact/SECURITY.md"; then
-        echo "$format archive SECURITY does not declare the exact RC and absence of Stable support." >&2
-        exit 1
-    fi
-    php "$script_dir/check-release-artifact-presentation.php" "$artifact/README.md" "$artifact/SECURITY.md" "$target" "$format"
-    printf '[release-artifact] %s archive passed structural checks\n' "$format"
 done
+
+# Each archive reports its own presentation result before the verifier decides.
+test "$presentation_failed" = 0
