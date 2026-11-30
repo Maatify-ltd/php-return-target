@@ -123,6 +123,28 @@ candidate_check=(bash "$candidate/$verifier" "$target")
 "${candidate_check[@]}" "$candidate_sha"
 expect_rejection 'Usage:' "${candidate_check[@]}" HEAD
 
+# The verifier and the presentation checker must be the candidate's own. A checkout whose checker
+# accepts everything must not qualify an invalid candidate, or even a valid one.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md
+printf '\nInstall the previous candidate with `composer require maatify/php-return-target:9.8.7-rc.0@RC`.\n' \
+    >> "$candidate/README.md"
+git -C "$candidate" commit -qm 'Candidate with a competing install command' -- README.md
+competing_sha="$(git -C "$candidate" rev-parse HEAD)"
+expect_rejection 'README does not declare' "${candidate_check[@]}" "$competing_sha"
+cp "$candidate/scripts/ci/check-release-artifact-presentation.php" "$scratch/checker.php"
+printf '<?php exit(0);\n' > "$candidate/scripts/ci/check-release-artifact-presentation.php"
+expect_rejection 'check-release-artifact-presentation.php in this checkout differs from candidate' \
+    "${candidate_check[@]}" "$competing_sha"
+expect_rejection 'check-release-artifact-presentation.php in this checkout differs from candidate' \
+    "${candidate_check[@]}" "$candidate_sha"
+cp "$scratch/checker.php" "$candidate/scripts/ci/check-release-artifact-presentation.php"
+printf '\n# A different local verifier\n' >> "$candidate/$verifier"
+expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
+    "${candidate_check[@]}" "$candidate_sha"
+git -C "$candidate" checkout -q -- "$verifier"
+"${candidate_check[@]}" "$candidate_sha" > /dev/null 2>&1
+printf 'Accepted again with the candidate'"'"'s own verifier and checker\n'
+
 # Global Git configuration must not shape the qualified archives: an export-ignore rule reached
 # through core.attributesFile would otherwise drop README.md from the Git archive.
 printf 'README.md export-ignore\n' > "$scratch/local-attributes"

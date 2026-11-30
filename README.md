@@ -33,11 +33,11 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 
 ---
 
-## Status
+## Status at Qualification
 
 **Release artifact target — `1.0.0-rc.4` (Release Candidate)**
 
-At qualification, `1.0.0-rc.4` is unpublished. [`1.0.0-rc.3`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3) is the published Release Candidate on Packagist. No Stable release or Stable support line exists.
+This section records the release state when this artifact was qualified, and it does not change after publication. At qualification, `1.0.0-rc.4` is unpublished. At qualification, [`1.0.0-rc.3`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3) is the published Release Candidate on Packagist, and no Stable release or Stable support line exists. For the current release state, see [Packagist](https://packagist.org/packages/maatify/php-return-target) and the [README on main](https://github.com/Maatify-ltd/php-return-target/blob/main/README.md).
 
 ## Key Features
 

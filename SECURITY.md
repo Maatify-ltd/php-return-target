@@ -3,7 +3,11 @@
 [![Maatify PHP Return Target](https://img.shields.io/badge/Maatify-PHP%20Return%20Target-blue?style=for-the-badge)](https://github.com/Maatify-ltd/php-return-target)
 [![Maatify Ecosystem](https://img.shields.io/badge/Maatify-Ecosystem-9C27B0?style=for-the-badge)](https://github.com/Maatify-ltd)
 
-## Current Support State
+## Support State at Qualification
+
+This section records the support state when this artifact was qualified, and
+it does not change after publication. For the current support state, see the
+[security policy on main](https://github.com/Maatify-ltd/php-return-target/blob/main/SECURITY.md).
 
 Release artifact target: `1.0.0-rc.4` (Release Candidate).
 No Stable release or Stable support line exists.

@@ -5,8 +5,12 @@ an exact Release Candidate version and the full SHA of a candidate commit.
 
 ## New release candidate
 
-Run the verifier from the repository checkout, supplying the selected target and
-the candidate SHA from main.
+Run the verifier from a checkout of the candidate, supplying the selected target
+and the candidate SHA from main. The result belongs to the candidate's own
+verification contract, so `scripts/ci/verify-release-artifact.sh` and
+`scripts/ci/check-release-artifact-presentation.php` in the checkout must be
+byte-identical to the copies in the candidate SHA. The verifier fails before
+building any archive when either differs or is missing from the candidate.
 
 ```bash
 bash scripts/ci/verify-release-artifact.sh "$release_target" "$candidate_sha"
