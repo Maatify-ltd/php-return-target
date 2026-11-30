@@ -133,6 +133,31 @@ global_output="$(GIT_CONFIG_GLOBAL="$scratch/global-gitconfig" "${candidate_chec
 }
 printf 'Accepted despite a global attributes rule\n'
 
+# The same rule reached through the default user attributes file, through configuration passed in
+# the environment, or an inherited repository context must not shape the archives either.
+mkdir -p "$scratch/xdg/git" "$scratch/other-repo" "$scratch/home-with-attributes/.config/git"
+printf 'README.md export-ignore\n' > "$scratch/home-with-attributes/.config/git/attributes"
+printf 'README.md export-ignore\n' > "$scratch/xdg/git/attributes"
+git init -q "$scratch/other-repo"
+expect_acceptance_with() {
+    local description=$1 output
+    shift
+    output="$(env "$@" "${candidate_check[@]}" "$candidate_sha" 2>&1)" || {
+        printf 'Expected acceptance despite %s:\n%s\n' "$description" "$output" >&2
+        exit 1
+    }
+    printf 'Accepted despite %s\n' "$description"
+}
+expect_acceptance_with 'a user attributes file under XDG_CONFIG_HOME' XDG_CONFIG_HOME="$scratch/xdg"
+expect_acceptance_with 'a user attributes file under HOME' -u XDG_CONFIG_HOME HOME="$scratch/home-with-attributes" \
+    COMPOSER_HOME="$COMPOSER_HOME"
+expect_acceptance_with 'configuration passed in GIT_CONFIG_PARAMETERS' \
+    GIT_CONFIG_PARAMETERS="'core.attributesfile'='$scratch/local-attributes'"
+expect_acceptance_with 'configuration passed in GIT_CONFIG_COUNT' \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$scratch/local-attributes"
+expect_acceptance_with 'an inherited repository context' \
+    GIT_DIR="$scratch/other-repo/.git" GIT_WORK_TREE="$scratch/other-repo"
+
 # The verifier checks both archives before deciding, so each must report its own rejection.
 expect_rejection_in_each_archive() {
     local expected=$1 output format

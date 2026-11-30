@@ -9,12 +9,21 @@ fi
 
 target=$1
 sha=$2
+
+# Read Git objects and references as they are, as the historical verifier does: no inherited
+# repository context and no replacement objects.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_REPLACE_REF_BASE
+export GIT_NO_REPLACE_OBJECTS=1
+# Build the archives from Git's own defaults: no global or system configuration, no system or
+# user gitattributes (including ~/.config/git/attributes), no configuration passed through the
+# environment, and no template directory, so local settings cannot shape what is qualified.
+unset GIT_CONFIG_PARAMETERS
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0=/dev/null
+
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 root="$(git -C "$script_dir" rev-parse --show-toplevel)"
-export GIT_NO_REPLACE_OBJECTS=1
-# Build the archives from Git's own defaults: no global or system configuration, no system
-# gitattributes, and no template directory, so local settings cannot shape what is qualified.
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
 if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
     echo "Expected the SHA of a candidate commit: $sha" >&2
     exit 1
