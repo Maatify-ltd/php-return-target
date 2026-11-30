@@ -142,6 +142,18 @@ printf '\n# A different local verifier\n' >> "$candidate/$verifier"
 expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
     "${candidate_check[@]}" "$candidate_sha"
 git -C "$candidate" checkout -q -- "$verifier"
+# A byte-identical copy of the verifier elsewhere in the checkout, next to a permissive checker, would
+# pass the byte checks while running the other checker, so it must be refused as well.
+mkdir -p "$candidate/tools"
+cp "$candidate/$verifier" "$candidate/tools/verify-release-artifact.sh"
+printf '<?php exit(0);\n' > "$candidate/tools/check-release-artifact-presentation.php"
+expect_rejection 'from the candidate checkout itself, not a copy elsewhere' \
+    bash "$candidate/tools/verify-release-artifact.sh" "$target" "$competing_sha"
+rm "$candidate/tools/verify-release-artifact.sh"
+ln -s "../$verifier" "$candidate/tools/verify-release-artifact.sh"
+expect_rejection 'from the candidate checkout itself, not a copy elsewhere' \
+    bash "$candidate/tools/verify-release-artifact.sh" "$target" "$competing_sha"
+rm -r "$candidate/tools"
 "${candidate_check[@]}" "$candidate_sha" > /dev/null 2>&1
 printf 'Accepted again with the candidate'"'"'s own verifier and checker\n'
 

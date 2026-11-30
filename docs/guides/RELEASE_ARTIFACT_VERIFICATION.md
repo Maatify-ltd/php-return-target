@@ -9,8 +9,11 @@ Run the verifier from a checkout of the candidate, supplying the selected target
 and the candidate SHA from main. The result belongs to the candidate's own
 verification contract, so `scripts/ci/verify-release-artifact.sh` and
 `scripts/ci/check-release-artifact-presentation.php` in the checkout must be
-byte-identical to the copies in the candidate SHA. The verifier fails before
-building any archive when either differs or is missing from the candidate.
+byte-identical to the copies in the candidate SHA, and the verifier must run as
+`scripts/ci/verify-release-artifact.sh` in that checkout, not as a copy or a
+link elsewhere. The verifier fails before building any archive when it runs
+from another place, or when either file differs or is missing from the
+candidate.
 
 ```bash
 bash scripts/ci/verify-release-artifact.sh "$release_target" "$candidate_sha"

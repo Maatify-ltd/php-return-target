@@ -37,7 +37,12 @@ if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
 fi
 
 # The result belongs to the candidate's own verification contract, so this verifier and the
-# presentation checker it runs must be byte-identical to the candidate's copies.
+# presentation checker it runs must be byte-identical to the candidate's copies. The checks below
+# hash the files at scripts/ci, so the running verifier must be that file, not a copy elsewhere.
+if [[ "$script_dir" != "$(cd "$root/scripts/ci" 2>/dev/null && pwd -P)" ]]; then
+    echo 'Run scripts/ci/verify-release-artifact.sh from the candidate checkout itself, not a copy elsewhere.' >&2
+    exit 1
+fi
 for input in scripts/ci/verify-release-artifact.sh scripts/ci/check-release-artifact-presentation.php; do
     candidate_blob="$(git -C "$root" rev-parse --verify --quiet "$sha:$input")" || {
         echo "Candidate $sha has no $input; it cannot be verified under its own contract." >&2
