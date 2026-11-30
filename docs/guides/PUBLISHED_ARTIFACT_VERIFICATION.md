@@ -5,7 +5,9 @@ using Bash, a supported PHP version, Composer, Git, tar, and a `diff` that
 supports `--no-dereference`, such as GNU diffutils 3.3 or later or the macOS
 `diff`. The command fails before it installs anything when `diff` lacks that
 option. The script uses the checkout it belongs to, from any working
-directory. Pass the exact published version and the full qualified SHA.
+directory, and the checkout must be owned by the current user, because the
+isolated clone reads no `safe.directory` setting. Pass the exact published
+version and the full qualified SHA.
 
 ```bash
 bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha"

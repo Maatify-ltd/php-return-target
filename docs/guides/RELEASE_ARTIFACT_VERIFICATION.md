@@ -22,8 +22,11 @@ The verifier builds both archives from a fresh clone of the commit. It clears
 inherited repository variables such as `GIT_DIR`, and it uses no global or
 system Git configuration, no configuration passed through the environment, no
 system or user gitattributes file (including `~/.config/git/attributes`), no
-template directory, and no replacement objects. Local Git settings cannot
-shape what is qualified. Export rules committed in the tree still apply.
+template directory, and no replacement objects. It also clears `TAR_OPTIONS`.
+Local Git and tar settings cannot shape what is qualified. Export rules
+committed in the tree still apply. Because no global configuration is read,
+`safe.directory` cannot be set, so run the verifier from a checkout owned by
+the current user.
 
 The verifier compares Git and Composer archives against the commit. It checks
 runtime bytes, required files, package identity, the README target and

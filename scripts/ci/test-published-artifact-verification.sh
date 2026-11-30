@@ -180,6 +180,13 @@ expect_failure() {
 use_release "$base_sha"
 expect_pass 'Dist install of the qualified tag, run from outside the checkout'
 
+# GNU tar, as on the CI runners, applies TAR_OPTIONS to every extraction; bsdtar ignores it.
+use_release "$base_sha"
+(
+    export TAR_OPTIONS=--exclude=README.md
+    expect_pass 'TAR_OPTIONS cannot hide files from the reference'
+)
+
 # Inherited Composer variables must not reach any Composer call.
 use_release "$base_sha"
 (

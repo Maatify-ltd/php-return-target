@@ -35,6 +35,8 @@ esac
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_REPLACE_REF_BASE
 export GIT_NO_REPLACE_OBJECTS=1
+# GNU tar reads default options from TAR_OPTIONS, such as --exclude, which could hide files.
+unset TAR_OPTIONS
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo="$(git -C "$script_dir" rev-parse --show-toplevel)" || fail "$script_dir is not inside a Git checkout"
@@ -69,7 +71,7 @@ qualified="$work/qualified"
 { isolated git init --quiet --template= "$qualified" \
     && isolated git -C "$qualified" fetch --quiet --no-tags --update-shallow "$repo" "$sha" \
     && isolated git -C "$qualified" checkout --quiet --detach "$sha"; } \
-    || fail "could not clone the qualified SHA $sha into an isolated checkout"
+    || fail "could not clone the qualified SHA $sha into an isolated checkout; run from a checkout owned by the current user"
 [[ "$(isolated git -C "$qualified" rev-parse --verify 'HEAD^{commit}')" == "$sha" ]] \
     || fail "the isolated clone is not at the qualified SHA $sha"
 isolated git -C "$qualified" archive "$sha" | tar -xf - -C "$work/expected" \

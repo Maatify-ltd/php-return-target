@@ -157,6 +157,18 @@ expect_acceptance_with 'configuration passed in GIT_CONFIG_COUNT' \
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$scratch/local-attributes"
 expect_acceptance_with 'an inherited repository context' \
     GIT_DIR="$scratch/other-repo/.git" GIT_WORK_TREE="$scratch/other-repo"
+# GNU tar, as on the CI runners, applies TAR_OPTIONS to every extraction; bsdtar ignores it.
+expect_acceptance_with 'TAR_OPTIONS that exclude README.md' TAR_OPTIONS=--exclude=README.md
+# Git refuses a checkout owned by another user, and the verifier says why.
+ownership_output="$(GIT_TEST_ASSUME_DIFFERENT_OWNER=1 "${candidate_check[@]}" "$candidate_sha" 2>&1)" && {
+    printf 'Expected rejection for a checkout owned by another user:\n%s\n' "$ownership_output" >&2
+    exit 1
+}
+[[ "$ownership_output" == *'must run from a Git checkout owned by the current user'* ]] || {
+    printf 'Unexpected rejection for a checkout owned by another user:\n%s\n' "$ownership_output" >&2
+    exit 1
+}
+printf 'Rejected: checkout owned by another user\n'
 
 # The verifier checks both archives before deciding, so each must report its own rejection.
 expect_rejection_in_each_archive() {

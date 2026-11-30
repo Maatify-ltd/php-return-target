@@ -21,9 +21,16 @@ export GIT_NO_REPLACE_OBJECTS=1
 unset GIT_CONFIG_PARAMETERS
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0=/dev/null
+# GNU tar reads default options from TAR_OPTIONS, such as --exclude, which could hide files.
+unset TAR_OPTIONS
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-root="$(git -C "$script_dir" rev-parse --show-toplevel)"
+# Without global configuration, safe.directory cannot be set, so Git accepts only a checkout
+# owned by the current user.
+root="$(git -C "$script_dir" rev-parse --show-toplevel)" || {
+    echo 'The verifier must run from a Git checkout owned by the current user.' >&2
+    exit 1
+}
 if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
     echo "Expected the SHA of a candidate commit: $sha" >&2
     exit 1
