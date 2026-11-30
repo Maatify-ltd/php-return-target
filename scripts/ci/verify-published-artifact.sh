@@ -60,8 +60,10 @@ isolated() {
 # the reference archive. GIT_ATTR_NOSYSTEM is separate from GIT_CONFIG_NOSYSTEM, so both are set.
 # Export rules committed in the tree still apply. The same clone runs the qualification contract.
 qualified="$work/qualified"
-{ isolated git init --quiet "$qualified" \
-    && isolated git -C "$qualified" fetch --quiet --no-tags "$repo" "$sha" \
+# --template= keeps a compiled-in template directory, such as one with info/attributes, out of the
+# clone. --update-shallow lets a shallow calling checkout, such as a CI checkout, provide the SHA.
+{ isolated git init --quiet --template= "$qualified" \
+    && isolated git -C "$qualified" fetch --quiet --no-tags --update-shallow "$repo" "$sha" \
     && isolated git -C "$qualified" checkout --quiet --detach "$sha"; } \
     || fail "could not clone the qualified SHA $sha into an isolated checkout"
 [[ "$(isolated git -C "$qualified" rev-parse --verify 'HEAD^{commit}')" == "$sha" ]] \
@@ -94,8 +96,9 @@ composer_version="$(composer_isolated --version 2>/dev/null | grep -m1 '^Compose
 [[ -n "$composer_version" ]] || fail 'could not record the Composer version'
 printf '[published-artifact] %s\n' "$composer_version"
 
-preferred_install="$(composer_isolated config preferred-install)"
-vendor_dir="$(composer_isolated config vendor-dir)"
+preferred_install="$(composer_isolated config preferred-install)" \
+    || fail 'could not read the effective Composer configuration'
+vendor_dir="$(composer_isolated config vendor-dir)" || fail 'could not read the effective Composer configuration'
 printf '[published-artifact] effective config: preferred-install=%s vendor-dir=%s repository=https://repo.packagist.org\n' \
     "$preferred_install" "$vendor_dir"
 [[ "$preferred_install" == dist && "$vendor_dir" == vendor ]] \
@@ -108,10 +111,12 @@ composer_isolated require "$package:$version$stability_flag" --prefer-install=di
 
 php "$script_dir/check-published-artifact-evidence.php" \
     "$work/metadata.json" "$work/consumer/vendor/composer/installed.json" "$work/consumer/composer.lock" \
-    "$package" "$version" "$sha" "$work/consumer/vendor/$package"
+    "$package" "$version" "$sha" "$work/consumer/vendor/$package" \
+    || fail 'the Composer evidence does not identify the qualified dist installation'
 
 installed="$work/consumer/vendor/$package"
-diff -qr "$work/expected" "$installed" || fail "installed content differs from the archive of $sha"
+# --no-dereference compares file types too, so a symbolic link cannot stand in for a file.
+diff --no-dereference -qr "$work/expected" "$installed" || fail "installed content differs from the archive of $sha"
 for file in composer.json README.md LICENSE CHANGELOG.md SECURITY.md \
     RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md \
     examples/basic_usage.php llms.txt; do

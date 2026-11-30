@@ -14,16 +14,19 @@ qualified SHA, then installs the exact version into a fresh Composer root:
 
 - **Git references.** Before the first Git lookup, the command clears inherited
   repository variables such as `GIT_DIR` and `GIT_REPLACE_REF_BASE` and sets
-  `GIT_NO_REPLACE_OBJECTS`, as the historical release verifier does. A local
-  replacement object cannot stand in for the qualified commit.
+  `GIT_NO_REPLACE_OBJECTS`, as the historical release verifier does. The tag
+  check ignores local replacement objects, and the isolated clone below never
+  fetches replacement refs, so a local replacement cannot stand in for the tag
+  or the qualified commit.
 - **Isolated reference.** The command clones the qualified SHA into a fresh
   checkout from an empty environment, with no system or global Git
-  configuration and no system-wide gitattributes (`GIT_CONFIG_NOSYSTEM` and
-  `GIT_ATTR_NOSYSTEM`). It builds the reference archive and the list of
-  runtime files from that clone. Local configuration of the calling checkout,
-  such as `.git/info/attributes` or `core.attributesFile`, and a system
-  gitattributes file cannot drop files from the reference. Export rules committed in the tree still apply.
-
+  configuration, no system-wide gitattributes (`GIT_CONFIG_NOSYSTEM` and
+  `GIT_ATTR_NOSYSTEM`), and no template directory. It builds the reference
+  archive and the list of runtime files from that clone. Local configuration
+  of the calling checkout, such as `.git/info/attributes` or
+  `core.attributesFile`, a system gitattributes file, and a Git template
+  cannot drop files from the reference. Export rules committed in the tree
+  still apply. The calling checkout may be shallow.
 - **Isolation.** Composer starts from an empty environment with its own
   temporary home, cache, and project root. Inherited variables such as
   `COMPOSER`, `COMPOSER_VENDOR_DIR`, `COMPOSER_AUTH`, and proxy settings cannot
@@ -44,10 +47,13 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   including one after a failed dist download, fails. This package has no
   source-only decision record, so a channel without a `dist` also fails.
 - **Content.** The installed package must match the Git archive of the
-  qualified SHA file for file, contain the required release-facing and
-  consumer files, and bundle no `vendor` directory or `composer.lock`. Every
-  file under `src` in the tag's tree must also be installed, so an export rule
-  that drops runtime files from both the archive and the dist still fails.
+  qualified SHA file for file, in bytes and file type, so a symbolic link
+  cannot stand in for a file. File modes are not compared, because dist
+  extraction does not keep them reliably. The package must contain the
+  required release-facing and consumer files, and bundle no `vendor`
+  directory or `composer.lock`. Every file under `src` in the tag's tree must
+  also be installed, so an export rule that drops runtime files from both the
+  archive and the dist still fails.
 - **Qualification contract.** In the same isolated clone, the command runs
   that SHA's own `scripts/ci/verify-release-artifact.sh`. Because the installed
   files equal the archive of that SHA, the structural presentation contract the
@@ -62,19 +68,22 @@ the command fails. Run it again later rather than passing a token through the
 environment.
 
 The command prints the evidence to keep: package, version, installation mode,
-install path, `dist` type, URL, and reference, `source` reference, and the
-number of matching files.
+install path, `dist` and `source` type, URL, and reference, the number of
+matching files, and the output of the qualification verifier.
 
 The structural contract is not a semantic review. Review the installed
 Composer metadata, README, CHANGELOG, SECURITY, LICENSE, Package Reference,
 usage guide, and examples for consistency with the exact version, with no
-earlier release presented as current and no false publication claim. Record the command output, the
-archive comparison, and any presentation differences. The Consumer
+earlier release presented as current and no false publication claim. Record
+the command output, the archive comparison, and any presentation differences. The Consumer
 Verification Harness checks runtime behavior separately.
 
 Run the deterministic regressions for this command locally with
 `bash scripts/ci/test-published-artifact-verification.sh`. Quality runs the
-same command. The test replaces Composer with a fixture and needs no network.
+same command. The test needs no network. Fixture `composer` and `git`
+commands on `PATH` stand in for the channel and for a system gitattributes
+file, and hand `composer archive` to the real Composer, which must be
+installed.
 
 ## Recorded result for v1.0.0-rc.3
 

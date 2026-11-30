@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deterministic regressions for scripts/ci/verify-published-artifact.sh. A fixture `composer` on
-# PATH stands in for the channel, so the test needs no network, live documentation, or real tag.
+# Deterministic regressions for scripts/ci/verify-published-artifact.sh. Fixture `composer` and `git`
+# commands on PATH stand in for the channel and for a system gitattributes file, so the test needs no
+# network, live documentation, or real tag. `composer archive` runs the real Composer.
 # The fixture release is a qualified candidate: its tree carries the release artifact verifier and
 # documents that meet that verifier's structural contract.
 set -euo pipefail
@@ -194,9 +195,12 @@ if grep -Eiq '^(COMPOSER=|COMPOSER_VENDOR_DIR=|COMPOSER_AUTH=|COMPOSER_PREFER_LO
     cat "$control/env.log" >&2
     exit 1
 fi
-[[ "$(grep -c '^COMPOSER_HOME=' "$control/env.log")" -eq 6 && "$(grep -c '^COMPOSER_CACHE_DIR=' "$control/env.log")" -eq 6 ]]
-grep -q '"preferred-install": "dist"' "$control/consumer-composer.json"
-grep -q '"packagist.org": false' "$control/consumer-composer.json"
+[[ "$(grep -c '^COMPOSER_HOME=' "$control/env.log")" -eq 6 && "$(grep -c '^COMPOSER_CACHE_DIR=' "$control/env.log")" -eq 6 ]] \
+    || { printf 'Not every Composer call received the isolated home and cache\n' >&2; exit 1; }
+grep -q '"preferred-install": "dist"' "$control/consumer-composer.json" \
+    || { printf 'The consumer root does not prefer dist\n' >&2; exit 1; }
+grep -q '"packagist.org": false' "$control/consumer-composer.json" \
+    || { printf 'The consumer root does not pin the repository\n' >&2; exit 1; }
 printf 'Checked: all 6 Composer calls received only the isolated environment and the controlled root\n'
 
 # Inherited Git repository context must not redirect the tag or archive lookups.
@@ -323,7 +327,8 @@ use_release "$sha"
 expect_failure 'Tag and dist bundle vendor' 'installed package bundles a vendor directory' "$version" "$sha"
 
 # A local replacement object must not stand in for the qualified commit: the tag still resolves to
-# the qualified SHA, but the archive must come from that commit's own tree.
+# the qualified SHA, but the archive must come from that commit's own tree. The isolated clone never
+# fetches replacement refs, so this case holds by the clone alone.
 replaced_src() { printf '<?php // replacement\n' > "$repo/src/Fixture.php"; }
 replacement="$(release_with 'Replacement content' replaced_src)"
 use_release "$base_sha"
@@ -331,10 +336,66 @@ rm -rf "$control/package"
 mkdir "$control/package"
 git -C "$repo" archive "$replacement" | tar -xf - -C "$control/package"
 git -C "$repo" replace "$base_sha" "$replacement"
-[[ "$(git -C "$repo" rev-parse "v$version^{commit}")" == "$base_sha" ]]
+[[ "$(git -C "$repo" rev-parse "v$version^{commit}")" == "$base_sha" ]] \
+    || { printf 'The replacement fixture moved the tag\n' >&2; exit 1; }
 expect_failure 'Replacement object for the qualified commit' 'installed content differs from the archive' \
     "$version" "$base_sha"
 git -C "$repo" replace -d "$base_sha" >/dev/null
+
+# Only GIT_NO_REPLACE_OBJECTS stops this one: the annotated tag points to another commit, and a local
+# replacement of the tag object makes it appear to point to the qualified SHA.
+use_release "$base_sha"
+git -C "$repo" tag -f -a -m 'Tag of another commit' "v$version" "$replacement" >/dev/null
+git -C "$repo" tag -a -m 'Decoy tag of the qualified commit' decoy "$base_sha"
+git -C "$repo" replace "$(git -C "$repo" rev-parse "refs/tags/v$version")" "$(git -C "$repo" rev-parse refs/tags/decoy)"
+[[ "$(git -C "$repo" rev-parse "v$version^{commit}")" == "$base_sha" ]] \
+    || { printf 'The tag replacement fixture did not take effect\n' >&2; exit 1; }
+expect_failure 'Replacement object for the release tag' "tag v$version is $replacement, not the qualified SHA" \
+    "$version" "$base_sha"
+git -C "$repo" replace -d "$(git -C "$repo" rev-parse "refs/tags/v$version")" >/dev/null
+git -C "$repo" tag -d decoy >/dev/null
+
+# A shallow checkout, as CI creates, can still provide the qualified SHA to the isolated clone. The
+# release commit has a parent, so the checkout's shallow boundary is a real one.
+use_release "$replacement"
+git clone -q --depth 1 --branch "v$version" "file://$repo" "$scratch/shallow" 2>/dev/null
+[[ "$(git -C "$scratch/shallow" rev-parse --is-shallow-repository)" == true ]] \
+    || { printf 'The shallow fixture is not shallow\n' >&2; exit 1; }
+output="$(cd "$scratch" && PATH="$fake:$PATH" bash "$scratch/shallow/scripts/ci/verify-published-artifact.sh" \
+    "$version" "$replacement" 2>&1)" || { printf 'Expected PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
+[[ "$output" == *"[published-artifact] PASS"* ]] || { printf 'Missing PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
+printf 'Passed: Shallow calling checkout\n'
+
+# A symbolic link with the same bytes must not stand in for a file.
+use_release "$base_sha"
+cp "$control/package/README.md" "$scratch/outside-readme.md"
+rm "$control/package/README.md"
+ln -s "$scratch/outside-readme.md" "$control/package/README.md"
+expect_failure 'Symbolic link in place of a file' 'installed content differs from the archive' "$version" "$base_sha"
+
+# 1.0.0-rc.3 predates the target argument: its verifier receives only the SHA. A stand-in verifier
+# accepts exactly one argument, the qualified SHA, and fails otherwise.
+rc3_verifier() {
+    cat > "$repo/scripts/ci/verify-release-artifact.sh" <<'STUB'
+#!/usr/bin/env bash
+[[ $# -eq 1 && "$1" == "$(git rev-parse HEAD)" ]] || { echo 'stand-in verifier expects only the SHA' >&2; exit 1; }
+echo '[fixture] qualification-era verifier received only the SHA'
+STUB
+}
+rc3_sha="$(release_with 'Fixture with a single-argument qualification verifier' rc3_verifier)"
+(
+    version=1.0.0-rc.3
+    use_release "$rc3_sha"
+    output="$(verify "$version" "$rc3_sha" 2>&1)" || { printf 'Expected PASS for 1.0.0-rc.3:\n%s\n' "$output" >&2; exit 1; }
+    [[ "$output" == *'[fixture] qualification-era verifier received only the SHA'* \
+        && "$output" == *"[published-artifact] PASS: $package 1.0.0-rc.3"* ]] \
+        || { printf 'Missing 1.0.0-rc.3 verifier or PASS line:\n%s\n' "$output" >&2; exit 1; }
+    git -C "$repo" tag -d v1.0.0-rc.3 >/dev/null
+    printf 'Passed: 1.0.0-rc.3 runs its verifier with the SHA only\n'
+)
+use_release "$rc3_sha"
+expect_failure 'Other versions pass the target to the qualification verifier' 'stand-in verifier expects only the SHA' \
+    "$version" "$rc3_sha"
 
 # Local overrides in the caller's checkout must not shape the reference. With an export-ignore rule
 # in .git/info/attributes or in a core.attributesFile, a dist that lacks the file must still fail,
