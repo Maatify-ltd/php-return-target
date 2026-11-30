@@ -41,6 +41,7 @@ jobs:
       - run: composer check:php-constraint
       - run: php scripts/ci/check-php-patch-floor.php --self-test
       - run: bash scripts/ci/test-release-artifact-verification.sh
+      - run: bash scripts/ci/test-published-artifact-verification.sh
       - name: Verify the selected RC archive on main
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_target != '' }}
         env:
