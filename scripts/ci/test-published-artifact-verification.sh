@@ -105,7 +105,7 @@ command -v git > "$control/real-git"
 cat > "$fake/git" <<'FAKE'
 #!/usr/bin/env bash
 control="$(cd "$(dirname "$0")/../control" && pwd -P)"
-printf 'home=%s attr=%s config=%s\n' "${HOME:-}" "${GIT_ATTR_NOSYSTEM:-}" "${GIT_CONFIG_NOSYSTEM:-}" >> "$control/git-env.log"
+printf 'home=%s attr=%s config=%s args=%s\n' "${HOME:-}" "${GIT_ATTR_NOSYSTEM:-}" "${GIT_CONFIG_NOSYSTEM:-}" "$*" >> "$control/git-env.log"
 if [[ -f "$control/system-attributes" && "${GIT_ATTR_NOSYSTEM:-}" != 1 ]]; then
     export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.attributesfile'='$control/system-attributes'"
 fi
@@ -434,11 +434,19 @@ expect_pass 'Complete dist despite a system gitattributes rule'
 rm "$control/system-attributes"
 isolated_git_calls="$(grep -c '/home attr=' "$control/git-env.log" || true)"
 [[ "$isolated_git_calls" -gt 0 ]] || { printf 'No isolated Git calls were logged\n' >&2; exit 1; }
-if grep '/home attr=' "$control/git-env.log" | grep -v ' attr=1 config=1$' >&2; then
+if grep '/home attr=' "$control/git-env.log" | grep -v ' attr=1 config=1 args=' >&2; then
     printf 'An isolated Git call ran without GIT_ATTR_NOSYSTEM=1 and GIT_CONFIG_NOSYSTEM=1\n' >&2
     exit 1
 fi
 printf 'Checked: all %s isolated Git calls set GIT_ATTR_NOSYSTEM and GIT_CONFIG_NOSYSTEM\n' "$isolated_git_calls"
+# A template directory could add info/attributes to the clone, so the isolated clone uses none.
+init_calls="$(grep '/home attr=.* args=init ' "$control/git-env.log" || true)"
+[[ -n "$init_calls" ]] || { printf 'No isolated git init was logged\n' >&2; exit 1; }
+if printf '%s\n' "$init_calls" | grep -v ' --template= ' >&2; then
+    printf 'An isolated git init ran without an empty --template=\n' >&2
+    exit 1
+fi
+printf 'Checked: every isolated git init uses an empty template\n'
 
 # Each document is committed and tagged, and the dist equals its archive, so only the qualification
 # contract recorded at that SHA can reject it.
@@ -466,6 +474,21 @@ sha="$(release_with 'Fixture without a qualification verifier' no_verifier)"
 use_release "$sha"
 expect_failure 'Qualified tree without a qualification verifier' 'records no scripts/ci/verify-release-artifact.sh' \
     "$version" "$sha"
+
+# A diff without --no-dereference would follow symbolic links, so the command refuses to run.
+mkdir -p "$scratch/old-diff"
+cat > "$scratch/old-diff/diff" <<'FAKE'
+#!/usr/bin/env bash
+for arg in "$@"; do [[ "$arg" == --no-dereference ]] && { echo "diff: unrecognized option '--no-dereference'" >&2; exit 2; }; done
+exec /usr/bin/diff "$@"
+FAKE
+chmod +x "$scratch/old-diff/diff"
+use_release "$base_sha"
+output="$(cd "$scratch" && PATH="$scratch/old-diff:$fake:$PATH" bash "$repo/scripts/ci/verify-published-artifact.sh" \
+    "$version" "$base_sha" 2>&1)" && { printf 'Expected failure without diff --no-dereference:\n%s\n' "$output" >&2; exit 1; }
+[[ "$output" == *'diff does not support --no-dereference'* ]] \
+    || { printf 'Unexpected failure without diff --no-dereference:\n%s\n' "$output" >&2; exit 1; }
+printf 'Rejected: diff without --no-dereference\n'
 
 use_release "$base_sha"
 expect_failure 'Tag differs from the qualified SHA' "is $base_sha, not the qualified SHA" "$version" "$sha"

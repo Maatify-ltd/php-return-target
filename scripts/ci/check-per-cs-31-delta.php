@@ -997,7 +997,9 @@ final class PerCs31DeltaVerifier
     {
         $lineStart = strrpos(substr($source, 0, $offset), "\n");
         $lineEnd = strpos($source, "\n", $offset);
-        $lineEnd ??= strlen($source);
+        if ($lineEnd === false) {
+            $lineEnd = strlen($source);
+        }
 
         return substr($source, $lineStart === false ? 0 : $lineStart + 1, $lineEnd - ($lineStart === false ? 0 : $lineStart + 1));
     }
@@ -1021,7 +1023,7 @@ final class PerCs31DeltaVerifier
     }
 }
 
-$paths = array_slice($argv, 1);
+$paths = array_slice($argv ?? [], 1);
 if ($paths === []) {
     $paths = ['.php-cs-fixer.dist.php', 'src', 'tests', 'scripts/ci'];
 }

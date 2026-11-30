@@ -5,10 +5,13 @@
 
 ## Current Support State
 
-[`1.0.0-rc.3` is the published Release Candidate on Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3). No Stable release or Stable support line exists.
+Release artifact target: `1.0.0-rc.4` (Release Candidate).
+No Stable release or Stable support line exists.
 
-The published RC does not establish a supported Stable release line. This
-policy does not present `1.x` or `1.0` as a supported release line.
+At qualification, `1.0.0-rc.4` is unpublished and
+[`1.0.0-rc.3`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3) is the published
+Release Candidate on Packagist. This policy does not present `1.x` or `1.0` as
+a supported release line.
 
 ## Reporting a Vulnerability
 

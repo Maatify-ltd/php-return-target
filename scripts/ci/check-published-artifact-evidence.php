@@ -10,12 +10,13 @@ declare(strict_types=1);
  * docs/guides/PUBLISHED_ARTIFACT_VERIFICATION.md.
  */
 
-if (count($argv) !== 8) {
+$arguments = $argv ?? [];
+if (count($arguments) !== 8) {
     fwrite(STDERR, "Usage: check-published-artifact-evidence.php <metadata.json> <installed.json> <composer.lock> <package> <version> <sha> <inspected-dir>\n");
     exit(2);
 }
 
-[, $metadataPath, $installedPath, $lockPath, $package, $version, $sha, $inspectedDir] = $argv;
+[, $metadataPath, $installedPath, $lockPath, $package, $version, $sha, $inspectedDir] = $arguments;
 
 function fail(string $message): never
 {

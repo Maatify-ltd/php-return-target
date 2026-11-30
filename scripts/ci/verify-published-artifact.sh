@@ -42,6 +42,10 @@ tag_sha="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/v$version^{commi
     || fail "tag v$version is missing from this checkout"
 [[ "$tag_sha" == "$sha" ]] || fail "tag v$version is $tag_sha, not the qualified SHA $sha"
 
+# The content comparison needs a diff that compares file types without following symbolic links.
+diff --no-dereference /dev/null /dev/null >/dev/null 2>&1 \
+    || fail 'diff does not support --no-dereference; use GNU diffutils 3.3 or later, or the macOS diff'
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/expected" "$work/consumer" "$work/home"

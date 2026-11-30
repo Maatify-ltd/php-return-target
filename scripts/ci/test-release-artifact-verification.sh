@@ -123,6 +123,16 @@ candidate_check=(bash "$candidate/$verifier" "$target")
 "${candidate_check[@]}" "$candidate_sha"
 expect_rejection 'Usage:' "${candidate_check[@]}" HEAD
 
+# Global Git configuration must not shape the qualified archives: an export-ignore rule reached
+# through core.attributesFile would otherwise drop README.md from the Git archive.
+printf 'README.md export-ignore\n' > "$scratch/local-attributes"
+printf '[core]\n\tattributesFile = %s\n' "$scratch/local-attributes" > "$scratch/global-gitconfig"
+global_output="$(GIT_CONFIG_GLOBAL="$scratch/global-gitconfig" "${candidate_check[@]}" "$candidate_sha" 2>&1)" || {
+    printf 'Expected acceptance despite a global attributes rule:\n%s\n' "$global_output" >&2
+    exit 1
+}
+printf 'Accepted despite a global attributes rule\n'
+
 # The verifier checks both archives before deciding, so each must report its own rejection.
 expect_rejection_in_each_archive() {
     local expected=$1 output format

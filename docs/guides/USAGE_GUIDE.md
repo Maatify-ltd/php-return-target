@@ -73,7 +73,7 @@ A target whose query contains a percent-encoded space, such as `/search?q=two%20
 
 The runnable example issues and verifies a target containing `q=two%20words`
 and checks that verification returns the exact encoded target. From a source
-checkout, run `composer check:examples`. With published `rc.3` installed through
+checkout, run `composer check:examples`. With the package installed through
 Composer, run the example from the consumer project root:
 
 ```bash

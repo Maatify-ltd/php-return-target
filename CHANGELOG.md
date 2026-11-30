@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0-rc.4]
+
+### Changed
+
+- The Package Reference consumer flow now shows each step's output: `issue()` returns an opaque token or `null`, the Host transports the token, and `verify()` returns a `VerifiedReturnTargetDTO` or `null`.
+- The `ReturnTargetConfig` documentation now states that PHP applies its parameter type rules before the constructor validates and stores the values.
+- No change to the public API, runtime behavior, dependencies, or PHP constraint compared with `1.0.0-rc.3`.
+
 ## [1.0.0-rc.3] - 2026-11-15
 
 ### Changed

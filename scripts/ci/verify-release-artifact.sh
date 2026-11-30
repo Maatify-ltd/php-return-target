@@ -12,6 +12,9 @@ sha=$2
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 root="$(git -C "$script_dir" rev-parse --show-toplevel)"
 export GIT_NO_REPLACE_OBJECTS=1
+# Build the archives from Git's own defaults: no global or system configuration, no system
+# gitattributes, and no template directory, so local settings cannot shape what is qualified.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
 if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
     echo "Expected the SHA of a candidate commit: $sha" >&2
     exit 1
@@ -25,7 +28,7 @@ finish() {
 }
 trap finish EXIT
 
-git init --quiet "$work/source"
+git init --quiet --template= "$work/source"
 git -C "$work/source" fetch --quiet --no-tags --update-shallow "$root" "$sha"
 git -C "$work/source" checkout --quiet --detach "$sha"
 git -C "$work/source" archive --format=tar "$sha" > "$work/git.tar"

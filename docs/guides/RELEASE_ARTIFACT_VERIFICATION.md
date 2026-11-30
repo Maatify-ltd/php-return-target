@@ -18,6 +18,11 @@ it. Confirm that SHA is the selected candidate and record the archive step and
 Final Gate outcomes for the same run. Dispatch with an empty input for ordinary
 CI. Preview verification on another commit does not qualify a release.
 
+The verifier builds both archives from a fresh clone of the commit, with no
+global or system Git configuration, no system gitattributes, no template
+directory, and no replacement objects, so local Git settings cannot shape what
+is qualified. Export rules committed in the tree still apply.
+
 The verifier compares Git and Composer archives against the commit. It checks
 runtime bytes, required files, package identity, the README target and
 install command, the undated CHANGELOG entry, and the SECURITY RC markers.
