@@ -10,7 +10,12 @@ declare(strict_types=1);
  * and semantic review of the same archives.
  */
 
-[, $readmePath, $securityPath, $target, $format] = $argv;
+$arguments = $argv ?? [];
+if (count($arguments) !== 5) {
+    fwrite(STDERR, "Usage: check-release-artifact-presentation.php <README.md> <SECURITY.md> <target> <format>\n");
+    exit(2);
+}
+[, $readmePath, $securityPath, $target, $format] = $arguments;
 $readme = file_get_contents($readmePath);
 $security = file_get_contents($securityPath);
 if ($readme === false || $security === false) {

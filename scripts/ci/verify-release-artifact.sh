@@ -9,13 +9,50 @@ fi
 
 target=$1
 sha=$2
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-root="$(git -C "$script_dir" rev-parse --show-toplevel)"
+
+# Read Git objects and references as they are, as the historical verifier does: no inherited
+# repository context and no replacement objects.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_REPLACE_REF_BASE
 export GIT_NO_REPLACE_OBJECTS=1
+# Build the archives from Git's own defaults: no global or system configuration, no system or
+# user gitattributes (including ~/.config/git/attributes), no configuration passed through the
+# environment, and no template directory, so local settings cannot shape what is qualified.
+unset GIT_CONFIG_PARAMETERS
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0=/dev/null
+# GNU tar reads default options from TAR_OPTIONS, such as --exclude, which could hide files.
+unset TAR_OPTIONS
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# Without global configuration, safe.directory cannot be set, so Git accepts only a checkout
+# owned by the current user.
+root="$(git -C "$script_dir" rev-parse --show-toplevel)" || {
+    echo 'The verifier must run from a Git checkout owned by the current user.' >&2
+    exit 1
+}
 if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
     echo "Expected the SHA of a candidate commit: $sha" >&2
     exit 1
 fi
+
+# The result belongs to the candidate's own verification contract, so this verifier and the
+# presentation checker it runs must be byte-identical to the candidate's copies. The checks below
+# hash the files at scripts/ci, so the running verifier must be that file, not a copy elsewhere.
+if [[ "$script_dir" != "$(cd "$root/scripts/ci" 2>/dev/null && pwd -P)" ]]; then
+    echo 'Run scripts/ci/verify-release-artifact.sh from the candidate checkout itself, not a copy elsewhere.' >&2
+    exit 1
+fi
+for input in scripts/ci/verify-release-artifact.sh scripts/ci/check-release-artifact-presentation.php; do
+    candidate_blob="$(git -C "$root" rev-parse --verify --quiet "$sha:$input")" || {
+        echo "Candidate $sha has no $input; it cannot be verified under its own contract." >&2
+        exit 1
+    }
+    if [[ "$(git -C "$root" hash-object --no-filters -- "$root/$input")" != "$candidate_blob" ]]; then
+        echo "$input in this checkout differs from candidate $sha; run the verifier from a checkout of $sha." >&2
+        exit 1
+    fi
+done
 
 work="$(mktemp -d)"
 finish() {
@@ -25,7 +62,7 @@ finish() {
 }
 trap finish EXIT
 
-git init --quiet "$work/source"
+git init --quiet --template= "$work/source"
 git -C "$work/source" fetch --quiet --no-tags --update-shallow "$root" "$sha"
 git -C "$work/source" checkout --quiet --detach "$sha"
 git -C "$work/source" archive --format=tar "$sha" > "$work/git.tar"

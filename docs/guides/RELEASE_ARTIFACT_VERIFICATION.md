@@ -5,8 +5,15 @@ an exact Release Candidate version and the full SHA of a candidate commit.
 
 ## New release candidate
 
-Run the verifier from the repository checkout, supplying the selected target and
-the candidate SHA from main.
+Run the verifier from a checkout of the candidate, supplying the selected target
+and the candidate SHA from main. The result belongs to the candidate's own
+verification contract, so `scripts/ci/verify-release-artifact.sh` and
+`scripts/ci/check-release-artifact-presentation.php` in the checkout must be
+byte-identical to the copies in the candidate SHA, and the verifier must run as
+`scripts/ci/verify-release-artifact.sh` in that checkout, not as a copy or a
+link elsewhere. The verifier fails before building any archive when it runs
+from another place, or when either file differs or is missing from the
+candidate.
 
 ```bash
 bash scripts/ci/verify-release-artifact.sh "$release_target" "$candidate_sha"
@@ -17,6 +24,16 @@ Dispatch the CI workflow on main with the same exact version in
 it. Confirm that SHA is the selected candidate and record the archive step and
 Final Gate outcomes for the same run. Dispatch with an empty input for ordinary
 CI. Preview verification on another commit does not qualify a release.
+
+The verifier builds both archives from a fresh clone of the commit. It clears
+inherited repository variables such as `GIT_DIR`, and it uses no global or
+system Git configuration, no configuration passed through the environment, no
+system or user gitattributes file (including `~/.config/git/attributes`), no
+template directory, and no replacement objects. It also clears `TAR_OPTIONS`.
+Local Git and tar settings cannot shape what is qualified. Export rules
+committed in the tree still apply. Because no global configuration is read,
+`safe.directory` cannot be set, so run the verifier from a checkout owned by
+the current user.
 
 The verifier compares Git and Composer archives against the commit. It checks
 runtime bytes, required files, package identity, the README target and

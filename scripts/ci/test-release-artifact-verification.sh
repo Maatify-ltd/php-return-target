@@ -123,6 +123,87 @@ candidate_check=(bash "$candidate/$verifier" "$target")
 "${candidate_check[@]}" "$candidate_sha"
 expect_rejection 'Usage:' "${candidate_check[@]}" HEAD
 
+# The verifier and the presentation checker must be the candidate's own. A checkout whose checker
+# accepts everything must not qualify an invalid candidate, or even a valid one.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md
+printf '\nInstall the previous candidate with `composer require maatify/php-return-target:9.8.7-rc.0@RC`.\n' \
+    >> "$candidate/README.md"
+git -C "$candidate" commit -qm 'Candidate with a competing install command' -- README.md
+competing_sha="$(git -C "$candidate" rev-parse HEAD)"
+expect_rejection 'README does not declare' "${candidate_check[@]}" "$competing_sha"
+cp "$candidate/scripts/ci/check-release-artifact-presentation.php" "$scratch/checker.php"
+printf '<?php exit(0);\n' > "$candidate/scripts/ci/check-release-artifact-presentation.php"
+expect_rejection 'check-release-artifact-presentation.php in this checkout differs from candidate' \
+    "${candidate_check[@]}" "$competing_sha"
+expect_rejection 'check-release-artifact-presentation.php in this checkout differs from candidate' \
+    "${candidate_check[@]}" "$candidate_sha"
+cp "$scratch/checker.php" "$candidate/scripts/ci/check-release-artifact-presentation.php"
+printf '\n# A different local verifier\n' >> "$candidate/$verifier"
+expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
+    "${candidate_check[@]}" "$candidate_sha"
+git -C "$candidate" checkout -q -- "$verifier"
+# A byte-identical copy of the verifier elsewhere in the checkout, next to a permissive checker, would
+# pass the byte checks while running the other checker, so it must be refused as well.
+mkdir -p "$candidate/tools"
+cp "$candidate/$verifier" "$candidate/tools/verify-release-artifact.sh"
+printf '<?php exit(0);\n' > "$candidate/tools/check-release-artifact-presentation.php"
+expect_rejection 'from the candidate checkout itself, not a copy elsewhere' \
+    bash "$candidate/tools/verify-release-artifact.sh" "$target" "$competing_sha"
+rm "$candidate/tools/verify-release-artifact.sh"
+ln -s "../$verifier" "$candidate/tools/verify-release-artifact.sh"
+expect_rejection 'from the candidate checkout itself, not a copy elsewhere' \
+    bash "$candidate/tools/verify-release-artifact.sh" "$target" "$competing_sha"
+rm -r "$candidate/tools"
+"${candidate_check[@]}" "$candidate_sha" > /dev/null 2>&1
+printf 'Accepted again with the candidate'"'"'s own verifier and checker\n'
+
+# Global Git configuration must not shape the qualified archives: an export-ignore rule reached
+# through core.attributesFile would otherwise drop README.md from the Git archive.
+printf 'README.md export-ignore\n' > "$scratch/local-attributes"
+printf '[core]\n\tattributesFile = %s\n' "$scratch/local-attributes" > "$scratch/global-gitconfig"
+global_output="$(GIT_CONFIG_GLOBAL="$scratch/global-gitconfig" "${candidate_check[@]}" "$candidate_sha" 2>&1)" || {
+    printf 'Expected acceptance despite a global attributes rule:\n%s\n' "$global_output" >&2
+    exit 1
+}
+printf 'Accepted despite a global attributes rule\n'
+
+# The same rule reached through the default user attributes file, through configuration passed in
+# the environment, or an inherited repository context must not shape the archives either.
+mkdir -p "$scratch/xdg/git" "$scratch/other-repo" "$scratch/home-with-attributes/.config/git"
+printf 'README.md export-ignore\n' > "$scratch/home-with-attributes/.config/git/attributes"
+printf 'README.md export-ignore\n' > "$scratch/xdg/git/attributes"
+git init -q "$scratch/other-repo"
+expect_acceptance_with() {
+    local description=$1 output
+    shift
+    output="$(env "$@" "${candidate_check[@]}" "$candidate_sha" 2>&1)" || {
+        printf 'Expected acceptance despite %s:\n%s\n' "$description" "$output" >&2
+        exit 1
+    }
+    printf 'Accepted despite %s\n' "$description"
+}
+expect_acceptance_with 'a user attributes file under XDG_CONFIG_HOME' XDG_CONFIG_HOME="$scratch/xdg"
+expect_acceptance_with 'a user attributes file under HOME' -u XDG_CONFIG_HOME HOME="$scratch/home-with-attributes" \
+    COMPOSER_HOME="$COMPOSER_HOME"
+expect_acceptance_with 'configuration passed in GIT_CONFIG_PARAMETERS' \
+    GIT_CONFIG_PARAMETERS="'core.attributesfile'='$scratch/local-attributes'"
+expect_acceptance_with 'configuration passed in GIT_CONFIG_COUNT' \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$scratch/local-attributes"
+expect_acceptance_with 'an inherited repository context' \
+    GIT_DIR="$scratch/other-repo/.git" GIT_WORK_TREE="$scratch/other-repo"
+# GNU tar, as on the CI runners, applies TAR_OPTIONS to every extraction; bsdtar ignores it.
+expect_acceptance_with 'TAR_OPTIONS that exclude README.md' TAR_OPTIONS=--exclude=README.md
+# Git refuses a checkout owned by another user, and the verifier says why.
+ownership_output="$(GIT_TEST_ASSUME_DIFFERENT_OWNER=1 "${candidate_check[@]}" "$candidate_sha" 2>&1)" && {
+    printf 'Expected rejection for a checkout owned by another user:\n%s\n' "$ownership_output" >&2
+    exit 1
+}
+[[ "$ownership_output" == *'must run from a Git checkout owned by the current user'* ]] || {
+    printf 'Unexpected rejection for a checkout owned by another user:\n%s\n' "$ownership_output" >&2
+    exit 1
+}
+printf 'Rejected: checkout owned by another user\n'
+
 # The verifier checks both archives before deciding, so each must report its own rejection.
 expect_rejection_in_each_archive() {
     local expected=$1 output format
