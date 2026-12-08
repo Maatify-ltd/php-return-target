@@ -12,7 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The Package Reference consumer flow now shows each step's output: `issue()` returns an opaque token or `null`, the Host transports the token, and `verify()` returns a `VerifiedReturnTargetDTO` or `null`.
 - The `ReturnTargetConfig` documentation now states that PHP applies its parameter type rules before the constructor validates and stores the values.
-- No change to the public API, runtime behavior, dependencies, or PHP constraint compared with `1.0.0-rc.3`.
+- Declare PHP `^8.4` and set the Composer platform to `8.4.0`, replacing the `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0` range of `1.0.0-rc.3` (`DEC-007`, superseding `DEC-006`). The constraint now states technical compatibility only: it admits every PHP version that `1.0.0-rc.3` admitted, earlier 8.4 and 8.5 patches, and the 8.6 line, and it excludes PHP 9. Composer no longer rejects an older patch level of an admitted minor, so install-time eligibility widens and is not a security certification or a support claim. Running a PHP release with current security fixes remains the Host's responsibility.
+- Verify the interpreter security policy in CI instead of in the Composer constraint. CI checks the actual installed PHP, before any package check, against the floors of the pinned PHP Runtime Security Standard (8.4.28 and 8.5.13), and against recorded official php.net evidence for PHP 8.6. The CI matrix tests PHP 8.4, 8.5, and 8.6, resolves latest dependencies against the actual interpreter, and resolves lowest dependencies on the technical minimum platform.
+- Align Release Artifact Verification and Published Artifact Verification with the current contract: the verifier retains the file hashes of both archives, reports the mechanical and Lead-review components of each release presentation obligation, and Published Artifact Verification consumes that retained evidence.
+- No change to the public API, runtime behavior, or dependencies compared with `1.0.0-rc.3`.
 
 ## [1.0.0-rc.3] - 2026-11-15
 

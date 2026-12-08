@@ -15,10 +15,17 @@ and do not add unrelated cleanup to the same change.
 
 ## Local Verification
 
-Run the following latest-compatible sequence:
+Check the installed interpreter first with
+`php scripts/ci/check-php-patch-floor.php <minor>` (`8.4`, `8.5`, or `8.6`). Then run the
+following latest-compatible sequence, which resolves against the actual
+interpreter. CI unsets `config.platform.php` in its workspace; restore
+`composer.json` with `git checkout -- composer.json` afterwards.
 
 ```text
 composer validate --strict
+composer update --no-interaction --prefer-dist --no-progress
+composer check:php-constraint
+composer config --unset platform.php
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
 composer audit --no-interaction --abandoned=fail

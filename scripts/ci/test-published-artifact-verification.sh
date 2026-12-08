@@ -2,8 +2,9 @@
 # Deterministic regressions for scripts/ci/verify-published-artifact.sh. Fixture `composer` and `git`
 # commands on PATH stand in for the channel and for a system gitattributes file, so the test needs no
 # network, live documentation, or real tag. `composer archive` runs the real Composer.
-# The fixture release is a qualified candidate: its tree carries the release artifact verifier and
-# documents that meet that verifier's structural contract.
+# The fixture release is a qualified candidate whose Release Artifact Verification evidence is retained:
+# the file hashes of its Git and Composer archives. Published Artifact Verification consumes that
+# evidence and does not run the release artifact verifier again.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -20,11 +21,13 @@ package=maatify/php-return-target
 repo="$scratch/repo"
 fake="$scratch/fake-bin"
 control="$scratch/control"
+acceptance="https://example.invalid/fixture/lead-acceptance"
 
 git init -q "$repo"
 mkdir -p "$repo/scripts/ci" "$repo/docs/guides" "$repo/examples" "$repo/src"
 cp "$script_dir/verify-published-artifact.sh" "$script_dir/check-published-artifact-evidence.php" \
-    "$script_dir/verify-release-artifact.sh" "$script_dir/check-release-artifact-presentation.php" "$repo/scripts/ci/"
+    "$script_dir/verify-release-artifact.sh" "$script_dir/check-release-artifact-presentation.php" \
+    "$script_dir/release-evidence.php" "$repo/scripts/ci/"
 printf '{"name":"%s","type":"library"}\n' "$package" > "$repo/composer.json"
 printf '<?php\n' > "$repo/src/Fixture.php"
 for file in LICENSE RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php llms.txt; do
@@ -113,6 +116,31 @@ exec "$(cat "$control/real-git")" "$@"
 FAKE
 chmod +x "$fake/git"
 
+# Writes the retained evidence for a SHA from its real Git and Composer archives, in the format the
+# release artifact verifier writes.
+make_evidence() {
+    local sha=$1 work
+    work="$(mktemp -d "$scratch/evidence.XXXXXX")"
+    mkdir "$work/git" "$work/src" "$work/composer"
+    git -C "$repo" archive "$sha" > "$work/git.tar"
+    tar -xf "$work/git.tar" -C "$work/git"
+    tar -xf "$work/git.tar" -C "$work/src"
+    COMPOSER_DISABLE_NETWORK=1 "$(cat "$control/real-composer")" --no-plugins --no-scripts --working-dir="$work/src" \
+        archive --format=tar --dir="$work" --file=composer >/dev/null 2>&1
+    tar -xf "$work/composer.tar" -C "$work/composer"
+    {
+        printf 'release-artifact-evidence: 1\npackage: %s\ntarget: %s\nsha: %s\n' "$package" "$version" "$sha"
+        printf 'git-archive-sha256: %s\ncomposer-archive-sha256: %s\n' \
+            "$(php -r 'echo hash_file("sha256", $argv[1]);' "$work/git.tar")" \
+            "$(php -r 'echo hash_file("sha256", $argv[1]);' "$work/composer.tar")"
+        printf '[git-archive-files]\n'
+        php "$script_dir/release-evidence.php" manifest "$work/git"
+        printf '[composer-archive-files]\n'
+        php "$script_dir/release-evidence.php" manifest "$work/composer"
+    } > "$control/evidence"
+    rm -rf "$work"
+}
+
 # Writes a valid channel and dist installation of $1, tagged as the version; each case then
 # changes one fact.
 use_release() {
@@ -131,6 +159,7 @@ use_release() {
         "$package" "$version" "$source" "$dist" > "$control/installed.json"
     printf '{"packages":[{"name":"%s","version":"v%s","source":%s,"dist":%s}]}\n' "$package" "$version" "$source" "$dist" \
         > "$control/composer.lock"
+    make_evidence "$sha"
 }
 
 # Commits a change to the fixture repository on top of the base release and prints the new SHA.
@@ -144,8 +173,11 @@ release_with() {
     git -C "$repo" rev-parse HEAD
 }
 
+# A call with only the version and the SHA receives the retained evidence and the acceptance reference.
 verify() {
-    (cd "$scratch" && PATH="$fake:$PATH" bash "$repo/scripts/ci/verify-published-artifact.sh" "$@")
+    local arguments=("$@")
+    [[ $# -ne 2 ]] || arguments+=("$control/evidence" "$acceptance")
+    (cd "$scratch" && PATH="$fake:$PATH" bash "$repo/scripts/ci/verify-published-artifact.sh" "${arguments[@]}")
 }
 
 expect_pass() {
@@ -156,8 +188,9 @@ expect_pass() {
     }
     [[ "$output" == *"[published-artifact] PASS: $package $version installed from dist at $base_sha"* \
         && "$output" == *'[published-artifact] Composer version 2.99.0 fixture'* \
-        && "$output" == *"[published-artifact] the archives of $base_sha meet the qualification contract"* ]] || {
-        printf 'Missing PASS, Composer version, or qualification line for %s:\n%s\n' "$description" "$output" >&2
+        && "$output" == *"Lead acceptance reference: $acceptance"* \
+        && "$output" == *"installed files match the qualified Composer archive of $base_sha"* ]] || {
+        printf 'Missing PASS, Composer version, acceptance reference, or evidence line for %s:\n%s\n' "$description" "$output" >&2
         exit 1
     }
     printf 'Passed: %s\n' "$description"
@@ -195,20 +228,20 @@ use_release "$base_sha"
     expect_pass 'Inherited Composer variables are cleared'
 )
 calls="$(grep -c '^--- call$' "$control/env.log")"
-[[ "$calls" -eq 6 ]] || { printf 'Expected 6 Composer calls, saw %s\n' "$calls" >&2; exit 1; }
+[[ "$calls" -eq 5 ]] || { printf 'Expected 5 Composer calls, saw %s\n' "$calls" >&2; exit 1; }
 if grep -Eiq '^(COMPOSER=|COMPOSER_VENDOR_DIR=|COMPOSER_AUTH=|COMPOSER_PREFER_LOWEST=|COMPOSER_MIRROR_PATH_REPOS=|COMPOSER_ROOT_VERSION=|https_proxy=)' \
     "$control/env.log"; then
     printf 'Inherited Composer variables reached Composer:\n' >&2
     cat "$control/env.log" >&2
     exit 1
 fi
-[[ "$(grep -c '^COMPOSER_HOME=' "$control/env.log")" -eq 6 && "$(grep -c '^COMPOSER_CACHE_DIR=' "$control/env.log")" -eq 6 ]] \
+[[ "$(grep -c '^COMPOSER_HOME=' "$control/env.log")" -eq 5 && "$(grep -c '^COMPOSER_CACHE_DIR=' "$control/env.log")" -eq 5 ]] \
     || { printf 'Not every Composer call received the isolated home and cache\n' >&2; exit 1; }
 grep -q '"preferred-install": "dist"' "$control/consumer-composer.json" \
     || { printf 'The consumer root does not prefer dist\n' >&2; exit 1; }
 grep -q '"packagist.org": false' "$control/consumer-composer.json" \
     || { printf 'The consumer root does not pin the repository\n' >&2; exit 1; }
-printf 'Checked: all 6 Composer calls received only the isolated environment and the controlled root\n'
+printf 'Checked: all 5 Composer calls received only the isolated environment and the controlled root\n'
 
 # Inherited Git repository context must not redirect the tag or archive lookups.
 use_release "$base_sha"
@@ -306,12 +339,12 @@ expect_failure 'Composer version not recorded' 'could not record the Composer ve
 
 use_release "$base_sha"
 printf 'changed\n' >> "$control/package/README.md"
-expect_failure 'Installed content differs from the tag' 'installed content differs from the archive' "$version" "$base_sha"
+expect_failure 'Installed content differs from the tag' 'installed content differs from the qualified Composer archive' "$version" "$base_sha"
 
 use_release "$base_sha"
 mkdir "$control/package/extra"
 printf 'extra\n' > "$control/package/extra/file.txt"
-expect_failure 'Installed package gains a file' 'installed content differs from the archive' "$version" "$base_sha"
+expect_failure 'Installed package gains a file' 'unexpected extra/file.txt' "$version" "$base_sha"
 
 sha="$(release_with 'Fixture without llms.txt' git -C "$repo" rm -q llms.txt)"
 use_release "$sha"
@@ -345,7 +378,7 @@ git -C "$repo" archive "$replacement" | tar -xf - -C "$control/package"
 git -C "$repo" replace "$base_sha" "$replacement"
 [[ "$(git -C "$repo" rev-parse "v$version^{commit}")" == "$base_sha" ]] \
     || { printf 'The replacement fixture moved the tag\n' >&2; exit 1; }
-expect_failure 'Replacement object for the qualified commit' 'installed content differs from the archive' \
+expect_failure 'Replacement object for the qualified commit' 'installed content differs from the qualified Composer archive' \
     "$version" "$base_sha"
 git -C "$repo" replace -d "$base_sha" >/dev/null
 
@@ -369,7 +402,7 @@ git clone -q --depth 1 --branch "v$version" "file://$repo" "$scratch/shallow" 2>
 [[ "$(git -C "$scratch/shallow" rev-parse --is-shallow-repository)" == true ]] \
     || { printf 'The shallow fixture is not shallow\n' >&2; exit 1; }
 output="$(cd "$scratch" && PATH="$fake:$PATH" bash "$scratch/shallow/scripts/ci/verify-published-artifact.sh" \
-    "$version" "$replacement" 2>&1)" || { printf 'Expected PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
+    "$version" "$replacement" "$control/evidence" "$acceptance" 2>&1)" || { printf 'Expected PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
 [[ "$output" == *"[published-artifact] PASS"* ]] || { printf 'Missing PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
 printf 'Passed: Shallow calling checkout\n'
 
@@ -378,31 +411,15 @@ use_release "$base_sha"
 cp "$control/package/README.md" "$scratch/outside-readme.md"
 rm "$control/package/README.md"
 ln -s "$scratch/outside-readme.md" "$control/package/README.md"
-expect_failure 'Symbolic link in place of a file' 'installed content differs from the archive' "$version" "$base_sha"
+expect_failure 'Symbolic link in place of a file' 'installed content differs from the qualified Composer archive' "$version" "$base_sha"
 
-# 1.0.0-rc.3 predates the target argument: its verifier receives only the SHA. A stand-in verifier
-# accepts exactly one argument, the qualified SHA, and fails otherwise.
-rc3_verifier() {
-    cat > "$repo/scripts/ci/verify-release-artifact.sh" <<'STUB'
-#!/usr/bin/env bash
-[[ $# -eq 1 && "$1" == "$(git rev-parse HEAD)" ]] || { echo 'stand-in verifier expects only the SHA' >&2; exit 1; }
-echo '[fixture] qualification-era verifier received only the SHA'
-STUB
-}
-rc3_sha="$(release_with 'Fixture with a single-argument qualification verifier' rc3_verifier)"
-(
-    version=1.0.0-rc.3
-    use_release "$rc3_sha"
-    output="$(verify "$version" "$rc3_sha" 2>&1)" || { printf 'Expected PASS for 1.0.0-rc.3:\n%s\n' "$output" >&2; exit 1; }
-    [[ "$output" == *'[fixture] qualification-era verifier received only the SHA'* \
-        && "$output" == *"[published-artifact] PASS: $package 1.0.0-rc.3"* ]] \
-        || { printf 'Missing 1.0.0-rc.3 verifier or PASS line:\n%s\n' "$output" >&2; exit 1; }
-    git -C "$repo" tag -d v1.0.0-rc.3 >/dev/null
-    printf 'Passed: 1.0.0-rc.3 runs its verifier with the SHA only\n'
-)
-use_release "$rc3_sha"
-expect_failure 'Other versions pass the target to the qualification verifier' 'stand-in verifier expects only the SHA' \
-    "$version" "$rc3_sha"
+# A version without retained Release Artifact Verification evidence, such as the historical
+# 1.0.0-rc.3, is NOT PASS here: the historical verifier and its recorded result are separate.
+use_release "$base_sha"
+expect_failure 'No retained evidence file' 'NOT PASS (evidence): the retained Release Artifact Verification evidence' \
+    "$version" "$base_sha" "$scratch/no-such-evidence" "$acceptance"
+expect_failure 'Empty Lead acceptance reference' 'NOT PASS (evidence): the reference to the Lead acceptance' \
+    "$version" "$base_sha" "$control/evidence" '  '
 
 # Local overrides in the caller's checkout must not shape the reference. With an export-ignore rule
 # in .git/info/attributes or in a core.attributesFile, a dist that lacks the file must still fail,
@@ -410,11 +427,11 @@ expect_failure 'Other versions pass the target to the qualification verifier' 's
 use_release "$base_sha"
 rm "$control/package/scripts/ci/check-published-artifact-evidence.php"
 expect_failure 'Dist without a file that only a local attributes rule drops (no override)' \
-    'installed content differs from the archive' "$version" "$base_sha"
+    'NOT PASS (channel): installed content differs from the qualified Composer archive' "$version" "$base_sha"
 mkdir -p "$repo/.git/info"
 printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$repo/.git/info/attributes"
 expect_failure 'Dist without a file that .git/info/attributes drops locally' \
-    'installed content differs from the archive' "$version" "$base_sha"
+    'NOT PASS (channel): installed content differs from the qualified Composer archive' "$version" "$base_sha"
 rm "$repo/.git/info/attributes"
 use_release "$base_sha"
 printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$repo/.git/info/attributes"
@@ -425,7 +442,7 @@ use_release "$base_sha"
 rm "$control/package/scripts/ci/check-published-artifact-evidence.php"
 git -C "$repo" config core.attributesFile "$scratch/local-attributes"
 expect_failure 'Dist without a file that a local core.attributesFile drops' \
-    'installed content differs from the archive' "$version" "$base_sha"
+    'NOT PASS (channel): installed content differs from the qualified Composer archive' "$version" "$base_sha"
 git -C "$repo" config --unset core.attributesFile
 
 # A system-wide gitattributes rule must not shape the reference either, and every Git call in the
@@ -435,7 +452,7 @@ rm -f "$control/git-env.log"
 rm "$control/package/scripts/ci/check-published-artifact-evidence.php"
 printf 'scripts/ci/check-published-artifact-evidence.php export-ignore\n' > "$control/system-attributes"
 expect_failure 'Dist without a file that a system gitattributes rule drops' \
-    'installed content differs from the archive' "$version" "$base_sha"
+    'NOT PASS (channel): installed content differs from the qualified Composer archive' "$version" "$base_sha"
 use_release "$base_sha"
 expect_pass 'Complete dist despite a system gitattributes rule'
 rm "$control/system-attributes"
@@ -455,50 +472,75 @@ if printf '%s\n' "$init_calls" | grep -v ' --template= ' >&2; then
 fi
 printf 'Checked: every isolated git init uses an empty template\n'
 
-# Each document is committed and tagged, and the dist equals its archive, so only the qualification
-# contract recorded at that SHA can reject it.
-competing_install() {
-    printf '\nInstall the previous candidate:\n\n```shell\ncomposer require %s:9.8.7-rc.0@RC\n```\n' "$package" \
-        >> "$repo/README.md"
-}
-sha="$(release_with 'README with a competing install command' competing_install)"
-use_release "$sha"
-expect_failure 'Competing install command in README' 'text outside the install block names Composer and the package' \
-    "$version" "$sha"
-
-dated_duplicate() { printf '\n## [%s] - 2026-01-01\n' "$version" >> "$repo/CHANGELOG.md"; }
-sha="$(release_with 'CHANGELOG with a dated duplicate heading' dated_duplicate)"
-use_release "$sha"
-expect_failure 'Dated duplicate heading in CHANGELOG' 'CHANGELOG does not contain a unique undated RC' "$version" "$sha"
-
-false_support() { printf 'Stable support is now available.\n' >> "$repo/SECURITY.md"; }
-sha="$(release_with 'SECURITY with a false support statement' false_support)"
-use_release "$sha"
-expect_failure 'False Stable support statement in SECURITY' 'SECURITY contradicts its RC support state' "$version" "$sha"
-
-no_verifier() { git -C "$repo" rm -q scripts/ci/verify-release-artifact.sh; }
-sha="$(release_with 'Fixture without a qualification verifier' no_verifier)"
-use_release "$sha"
-expect_failure 'Qualified tree without a qualification verifier' 'records no scripts/ci/verify-release-artifact.sh' \
-    "$version" "$sha"
-
-# A diff without --no-dereference would follow symbolic links, so the command refuses to run.
-mkdir -p "$scratch/old-diff"
-cat > "$scratch/old-diff/diff" <<'FAKE'
-#!/usr/bin/env bash
-for arg in "$@"; do [[ "$arg" == --no-dereference ]] && { echo "diff: unrecognized option '--no-dereference'" >&2; exit 2; }; done
-exec /usr/bin/diff "$@"
-FAKE
-chmod +x "$scratch/old-diff/diff"
-use_release "$base_sha"
-output="$(cd "$scratch" && PATH="$scratch/old-diff:$fake:$PATH" bash "$repo/scripts/ci/verify-published-artifact.sh" \
-    "$version" "$base_sha" 2>&1)" && { printf 'Expected failure without diff --no-dereference:\n%s\n' "$output" >&2; exit 1; }
-[[ "$output" == *'diff does not support --no-dereference'* ]] \
-    || { printf 'Unexpected failure without diff --no-dereference:\n%s\n' "$output" >&2; exit 1; }
-printf 'Rejected: diff without --no-dereference\n'
-
 use_release "$base_sha"
 expect_failure 'Tag differs from the qualified SHA' "is $base_sha, not the qualified SHA" "$version" "$sha"
 expect_failure 'Missing tag' 'tag v9.8.7-rc.2 is missing' 9.8.7-rc.2 "$base_sha"
 expect_failure 'Abbreviated SHA' 'Usage:' "$version" "${base_sha:0:12}"
 expect_failure 'Version range' 'Usage:' '^9.8' "$base_sha"
+
+# Retained evidence is immutable input. Each case changes one fact of an otherwise valid release.
+use_release "$base_sha"
+sed -i.bak "s/^sha: .*/sha: 2222222222222222222222222222222222222222/" "$control/evidence"
+expect_failure 'Evidence for another SHA' 'NOT PASS (evidence): the retained evidence sha is "2222222222222222222222222222222222222222"' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak 's/^target: .*/target: 9.8.7-rc.0/' "$control/evidence"
+expect_failure 'Evidence for another target' 'NOT PASS (evidence): the retained evidence target is "9.8.7-rc.0"' "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak 's#^package: .*#package: maatify/another-package#' "$control/evidence"
+expect_failure 'Evidence for another package' 'NOT PASS (evidence): the retained evidence package is' "$version" "$base_sha"
+
+use_release "$base_sha"
+printf 'not evidence\n' > "$control/evidence"
+expect_failure 'Malformed evidence' 'NOT PASS (evidence): the retained Release Artifact Verification evidence is missing or malformed' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak '/^composer-archive-sha256: /d' "$control/evidence"
+expect_failure 'Evidence without the Composer archive hash' 'NOT PASS (evidence): the retained evidence records no composer-archive-sha256' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak '/^[0-9a-f]\{64\}  llms.txt$/d' "$control/evidence"
+expect_failure 'Evidence without a required file hash' 'NOT PASS (evidence): the retained git archive evidence has no hash for llms.txt' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak '/^[0-9a-f]\{64\}  src\//d' "$control/evidence"
+expect_failure 'Evidence without runtime files' 'NOT PASS (evidence): the retained git archive evidence has no runtime file under src' \
+    "$version" "$base_sha"
+
+# The Composer archive hash of one file differs from the installed file, while the qualified content
+# is intact at the tag: a channel fault, so the content is not republished.
+use_release "$base_sha"
+sed -i.bak '/^\[composer-archive-files\]$/,$ s/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/' "$control/evidence"
+expect_failure 'Installed file differs from the retained Composer archive hash' \
+    'NOT PASS (channel): installed content differs from the qualified Composer archive: differs README.md' "$version" "$base_sha"
+
+# The tag's own content no longer matches the retained Git archive evidence: a content fault.
+use_release "$base_sha"
+sed -i.bak 's/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/' "$control/evidence"
+expect_failure 'Tag content differs from every retained hash' 'NOT PASS (content): installed content differs' "$version" "$base_sha"
+
+use_release "$base_sha"
+printf 'changed\n' >> "$control/package/README.md"
+expect_failure 'Installed content changed, qualified content intact' 'NOT PASS (channel): installed content differs' "$version" "$base_sha"
+
+use_release "$base_sha"
+rm "$control/package/src/Fixture.php"
+expect_failure 'Installed package misses a runtime file' 'NOT PASS (channel): installed package is missing runtime file src/Fixture.php' \
+    "$version" "$base_sha"
+
+use_release "$base_sha"
+sed -i.bak 's/"installation-source":"dist"/"installation-source":"source"/' "$control/installed.json"
+expect_failure 'Source fallback is a channel fault' 'NOT PASS (channel): the Composer evidence does not identify the qualified dist installation' \
+    "$version" "$base_sha"
+
+# The evidence that the release artifact verifier itself writes is what the verification consumes.
+use_release "$base_sha"
+git -C "$repo" checkout -q --detach "$base_sha"
+(cd "$repo" && bash scripts/ci/verify-release-artifact.sh "$version" "$base_sha" "$control/evidence") > /dev/null 2>&1 \
+    || { printf 'The release artifact verifier rejected the fixture release\n' >&2; exit 1; }
+expect_pass 'Evidence written by the release artifact verifier'

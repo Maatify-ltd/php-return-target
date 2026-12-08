@@ -1,0 +1,20 @@
+{
+    "pinned_policy": {
+        "standard": "std-php-runtime-security",
+        "version": "1.0.0",
+        "adoption_commit": "14505abd4e3790a02c0e0830aa3bd273ebbc0e70"
+    },
+    "branches": {
+        "8.6": {
+            "verified_patch": "8.6.0",
+            "status": "Stable",
+            "retrieved": "2026-12-08",
+            "basis": "PHP 8.6.0 is the Stable release of the 8.6 branch (19 Nov 2026), published the same day as PHP 8.4.28 and PHP 8.5.13. Its ChangeLog lists every CVE that the 8.5.13 ChangeLog lists, and so every CVE of 8.4.28. The branch is in active support until 31 Dec 2028 and security support until 31 Dec 2030, and no later 8.6 release exists at retrieval.",
+            "sources": [
+                "https://www.php.net/releases/8_6_0.php",
+                "https://www.php.net/ChangeLog-8.php#PHP_8_6",
+                "https://www.php.net/supported-versions.php"
+            ]
+        }
+    }
+}

@@ -71,7 +71,7 @@ package-owned mappings are `InvalidReturnTargetConfigurationException` to the
 `maatify/exceptions` `INVALID_ARGUMENT` contract and
 `ReturnTargetCryptoConfigurationException` to `MAATIFY_ERROR`. Classified codec
 failures remain governed by the codec contract; unknown failures are not blanket-wrapped
-or swallowed. The direct Runtime dependencies are PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0`, `ext-hash`, `ext-json`,
+or swallowed. The direct Runtime dependencies are PHP `^8.4`, `ext-hash`, `ext-json`,
 `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
 
 ## Public API Inventory
@@ -232,7 +232,7 @@ The `Adapter/`, `Config/`, `DTO/`, `Exception/`, `Service/`, and `Validation/` r
 
 Composer identity, requirements, dependencies, autoloading, configuration, stability, and distribution metadata are owned by `composer.json`.
 
-The current direct Runtime dependencies are PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
+The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
 
 ## Technical Consumer Workflow
 

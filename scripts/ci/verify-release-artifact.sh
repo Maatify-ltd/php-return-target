@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 || ! $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$ ||
+if [[ ( $# != 2 && $# != 3 ) || ! $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$ ||
     ! $2 =~ ^[0-9a-f]{40}$ ]]; then
-    echo 'Usage: verify-release-artifact.sh <exact-rc> <candidate-sha>' >&2
+    echo 'Usage: verify-release-artifact.sh <exact-rc> <candidate-sha> [<evidence-file>]' >&2
     exit 1
 fi
 
 target=$1
 sha=$2
+evidence_file=${3:-}
 
 # Read Git objects and references as they are, as the historical verifier does: no inherited
 # repository context and no replacement objects.
@@ -36,14 +37,16 @@ if [[ "$(git -C "$root" rev-parse --verify "$sha^{commit}")" != "$sha" ]]; then
     exit 1
 fi
 
-# The result belongs to the candidate's own verification contract, so this verifier and the
-# presentation checker it runs must be byte-identical to the candidate's copies. The checks below
-# hash the files at scripts/ci, so the running verifier must be that file, not a copy elsewhere.
+# The result belongs to the candidate's own verification contract, so this verifier, the
+# presentation checker, and the evidence helper it runs must be byte-identical to the candidate's copies. The checks below
+# hash the files at scripts/ci, so the running verifier must be that file, not a copy elsewhere. The
+# evidence helper is part of the same contract, because it writes the retained hashes.
 if [[ "$script_dir" != "$(cd "$root/scripts/ci" 2>/dev/null && pwd -P)" ]]; then
     echo 'Run scripts/ci/verify-release-artifact.sh from the candidate checkout itself, not a copy elsewhere.' >&2
     exit 1
 fi
-for input in scripts/ci/verify-release-artifact.sh scripts/ci/check-release-artifact-presentation.php; do
+for input in scripts/ci/verify-release-artifact.sh scripts/ci/check-release-artifact-presentation.php \
+    scripts/ci/release-evidence.php; do
     candidate_blob="$(git -C "$root" rev-parse --verify --quiet "$sha:$input")" || {
         echo "Candidate $sha has no $input; it cannot be verified under its own contract." >&2
         exit 1
@@ -123,3 +126,40 @@ done
 
 # Each archive reports its own presentation result before the verifier decides.
 test "$presentation_failed" = 0
+
+# Retain the identity and the hashes that Published Artifact Verification consumes: both archives,
+# and every file of each. The evidence is written only after every mechanical check passed.
+file_hash() { php -r 'echo hash_file("sha256", $argv[1]);' "$1"; }
+evidence="$work/evidence"
+{
+    printf 'release-artifact-evidence: 1\n'
+    printf 'package: maatify/php-return-target\n'
+    printf 'target: %s\n' "$target"
+    printf 'sha: %s\n' "$sha"
+    printf 'git-archive-sha256: %s\n' "$(file_hash "$work/git.tar")"
+    printf 'composer-archive-sha256: %s\n' "$(file_hash "$work/composer.tar")"
+    printf '[git-archive-files]\n'
+    php "$script_dir/release-evidence.php" manifest "$work/git"
+    printf '[composer-archive-files]\n'
+    php "$script_dir/release-evidence.php" manifest "$work/composer"
+} > "$evidence"
+printf '[release-artifact] evidence: target=%s sha=%s git-archive-sha256=%s composer-archive-sha256=%s\n' \
+    "$target" "$sha" "$(file_hash "$work/git.tar")" "$(file_hash "$work/composer.tar")"
+if [[ -n "$evidence_file" ]]; then
+    cp "$evidence" "$evidence_file"
+    printf '[release-artifact] evidence file written: %s (sha256 %s)\n' "$evidence_file" "$(file_hash "$evidence")"
+fi
+
+# Coverage of the release presentation obligations. This verifier establishes only the mechanical
+# components. Every B component, and each B-only obligation, is the Lead's review of the complete
+# raw files and evidence; this output is not that judgment.
+for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT; do
+    printf '[release-artifact] %s A=PASS (A-only; no semantic verdict required)\n' "$obligation"
+done
+for obligation in RP-ID-TARGET RP-INSTALL RP-SEC-LIFECYCLE; do
+    printf '[release-artifact] %s A=PASS B=LEAD-REVIEW-REQUIRED\n' "$obligation"
+done
+for obligation in RP-NO-FALSE-PUB RP-TIME-SCOPE RP-CL-SEMANTIC; do
+    printf '[release-artifact] %s B=LEAD-REVIEW-REQUIRED (no mechanical verdict)\n' "$obligation"
+done
+printf '[release-artifact] mechanical components PASS; Release Artifact Verification is not PASS until the Lead records the semantic review\n'

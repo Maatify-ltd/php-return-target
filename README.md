@@ -10,7 +10,7 @@
 
 [![Status](https://img.shields.io/badge/Status-Release%20Candidate-blue)](CHANGELOG.md)
 [![Version](https://img.shields.io/badge/Version-1.0.0--rc.4-blue)](CHANGELOG.md#100-rc4)
-[![PHP](https://img.shields.io/badge/PHP-%3E%3D8.4.27%20%3C8.5.0%20%7C%7C%20%3E%3D8.5.12%20%3C8.6.0-8892BF)](composer.json)
+[![PHP](https://img.shields.io/badge/PHP-%5E8.4-8892BF)](composer.json)
 [![License](https://img.shields.io/badge/License-Proprietary-green)](LICENSE)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%20Max-4E8CAE)](phpstan.neon)
 
@@ -48,12 +48,14 @@ This section records the release state when this artifact was qualified, and it 
 
 ## Requirements
 
-- PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0` (CI covers PHP `8.4` and `8.5`)
+- PHP `^8.4` (Composer installation eligibility: PHP 8.4.0 and later within PHP 8, excluding PHP 9)
 - `ext-hash`
 - `ext-json`
 - `maatify/crypto` `^1.0`
 - `maatify/exceptions` `^1.0`
 - `maatify/shared-common` `^1.0`
+
+Composer eligibility is not verified support, and it is not a security certification. The CI matrix qualifies Stable PHP `8.4`, `8.5`, and `8.6` interpreters, and nothing here claims support for other minors. Composer does not enforce PHP security patch levels. The Host chooses and operates a PHP release that carries current security fixes.
 
 ## Installation
 
@@ -107,23 +109,32 @@ Normal target, token, policy, or expiry rejection returns `false` or `null`. Inv
 
 ## Quality Status
 
-The repository defines local and CI gates for Composer validation, Composer 2.10 dependency policy audit, latest/lowest dependency resolution, PHP 8.4/8.5 tests, PHPStan max, formatting, syntax, whitespace, examples, Consumer Verification, and workflow lint. GitHub `Final Gate` is the stable aggregate CI check; the actual status for a commit is reported by its GitHub Actions run.
+The repository defines local and CI gates for Composer validation, Composer 2.10 dependency policy audit, latest/lowest dependency resolution, PHP 8.4/8.5/8.6 tests, PHPStan max, formatting, syntax, whitespace, examples, Consumer Verification, and workflow lint. GitHub `Final Gate` is the stable aggregate CI check; the actual status for a commit is reported by its GitHub Actions run.
 
 ## Development and Testing
 
-Before running the local checks, run `php scripts/ci/check-php-patch-floor.php 8.4`
-or pass `8.5` for PHP 8.5. The check prints the installed PHP version and
-requires an unsuffixed Stable release at or above the selected minor’s patch
-floor. Run `php scripts/ci/check-php-patch-floor.php --self-test` to verify the
-floor and stability checks with synthetic interpreter versions.
+Before running the local checks, run `php scripts/ci/check-php-patch-floor.php <minor>`
+with the minor of your installed PHP (`8.4`, `8.5`, or `8.6`). The check prints
+the actual PHP version, the pinned security policy snapshot, its basis, and the
+outcome. It requires an unsuffixed Stable release at or above the pinned
+canonical floor for that minor, or, for a minor without a canonical floor, at or
+above the patch that the recorded official php.net evidence verified. It reads
+the floors from the pinned PHP Runtime Security Standard and holds no floor
+table of its own. Run `php scripts/ci/check-php-patch-floor.php --self-test` to
+verify these rules with synthetic interpreter identities. Composer
+eligibility (`require.php`) is checked separately by `composer check:php-constraint`.
 
-Latest-compatible local sequence:
+Latest-compatible local sequence, resolved against the actual interpreter. CI
+unsets `config.platform.php` in its workspace; locally, restore `composer.json`
+with `git checkout -- composer.json` afterwards.
 
 ```text
 composer validate --strict
 composer update --no-interaction --prefer-dist --no-progress
-composer check-platform-reqs
 composer check:php-constraint
+composer config --unset platform.php
+composer update --no-interaction --prefer-dist --no-progress
+composer check-platform-reqs
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -151,7 +162,7 @@ composer test:system
 composer check:examples
 ```
 
-Restore latest-compatible dependencies and rerun the final applicable local sequence after the lowest check. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4` and `8.5`. Its `Final Gate` aggregates quality, tests,
+Restore latest-compatible dependencies and rerun the final applicable local sequence after the lowest check. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4`, `8.5`, and `8.6`. Its `Final Gate` aggregates quality, tests,
 lowest-dependency resolution, consumer verification, workflow lint, and
 historical release artifact verification.
 

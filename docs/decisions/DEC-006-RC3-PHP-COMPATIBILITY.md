@@ -2,12 +2,12 @@
 
 - **Decision ID:** `DEC-006`
 - **Title:** RC.3 PHP compatibility boundary
-- **Status:** `ACTIVE`
+- **Status:** `SUPERSEDED`
 - **Date:** `2026-11-14`
 - **Decision Authority / Deciders:** Project Owner
 - **Scope / Concern:** PHP interpreter compatibility
 - **Supersedes:** None
-- **Superseded By:** None
+- **Superseded By:** `DEC-007`
 - **Canonical Contract / Current Owner:** [composer.json](../../composer.json)
 
 ## Context
