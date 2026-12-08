@@ -113,10 +113,12 @@ function officialEvidenceFailure(
         'https://www.php.net/ChangeLog-' . explode('.', $minor)[0] . '.php#PHP_' . str_replace('.', '_', $minor),
     ];
     $hasSpecific = false;
+    $listed = [];
     foreach ($sources as $source) {
         if (!is_string($source) || preg_match('#^https://www\.php\.net/[A-Za-z0-9_./\#-]+$#', $source) !== 1) {
             return 'the official evidence cites a source outside https://www.php.net/ paths';
         }
+        $listed[] = $source;
         $hasSpecific = $hasSpecific || in_array($source, $specific, true);
     }
     if (!$hasSpecific) {
@@ -126,7 +128,7 @@ function officialEvidenceFailure(
         'official evidence for PHP %s (retrieved %s; sources: %s; security basis: %s)',
         $actualPatch,
         $retrieved,
-        implode(', ', $sources),
+        implode(', ', $listed),
         $securityBasis,
     );
 
