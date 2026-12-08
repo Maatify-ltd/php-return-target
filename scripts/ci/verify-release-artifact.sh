@@ -10,6 +10,15 @@ fi
 target=$1
 sha=$2
 evidence_file=${3:-}
+# A failed attempt must never leave evidence that looks like a success, and a previous result must
+# not be overwritten silently: the output path must not exist, and it is written only at the end.
+if [[ -n "$evidence_file" ]]; then
+    if [[ -e "$evidence_file" || -L "$evidence_file" ]]; then
+        echo "The evidence file $evidence_file already exists; choose a new path." >&2
+        exit 1
+    fi
+    [[ -d "$(dirname "$evidence_file")" ]] || { echo "The directory of $evidence_file does not exist." >&2; exit 1; }
+fi
 
 # Read Git objects and references as they are, as the historical verifier does: no inherited
 # repository context and no replacement objects.
@@ -69,29 +78,20 @@ git init --quiet --template= "$work/source"
 git -C "$work/source" fetch --quiet --no-tags --update-shallow "$root" "$sha"
 git -C "$work/source" checkout --quiet --detach "$sha"
 git -C "$work/source" archive --format=tar "$sha" > "$work/git.tar"
-composer --no-plugins --no-scripts --working-dir="$work/source" archive --format=tar --dir="$work" --file=composer
+# Composer runs from an empty environment with an isolated home, so inherited variables such as
+# COMPOSER, COMPOSER_HOME, COMPOSER_AUTH, or proxy settings cannot change the archive.
+mkdir "$work/home"
+env -i PATH="$PATH" HOME="$work/home" COMPOSER_HOME="$work/composer-home" COMPOSER_CACHE_DIR="$work/cache" \
+    GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0=/dev/null \
+    composer --no-plugins --no-scripts --no-interaction --working-dir="$work/source" archive --format=tar --dir="$work" --file=composer
 
 check_presentation() {
-    local format=$1 artifact=$2 expected_headings headings target_headings
-    if ! grep -Fxq "**Release artifact target — \`$target\` (Release Candidate)**" "$artifact/README.md" ||
-        ! grep -Fq "At qualification, \`$target\` is unpublished." "$artifact/README.md" ||
-        ! grep -Fxq "composer require maatify/php-return-target:$target@RC" "$artifact/README.md"; then
-        echo "$format archive README does not declare the exact unpublished RC and its install target." >&2
-        return 1
-    fi
-    expected_headings="$(printf '## [Unreleased]\n## [%s]' "$target")"
-    headings="$(awk '/^## \[/ { print; if (++headings == 2) exit }' "$artifact/CHANGELOG.md")"
-    target_headings="$(grep -F "## [$target]" "$artifact/CHANGELOG.md" || true)"
-    if [[ "$headings" != "$expected_headings" || "$target_headings" != "## [$target]" ]]; then
-        echo "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased." >&2
-        return 1
-    fi
-    if ! grep -Fxq "Release artifact target: \`$target\` (Release Candidate)." "$artifact/SECURITY.md" ||
-        ! grep -Fxq 'No Stable release or Stable support line exists.' "$artifact/SECURITY.md"; then
-        echo "$format archive SECURITY does not declare the exact RC and absence of Stable support." >&2
-        return 1
-    fi
-    php "$script_dir/check-release-artifact-presentation.php" "$artifact/README.md" "$artifact/SECURITY.md" "$target" "$format" ||
+    local format=$1 artifact=$2
+    # The mechanical (A) facts only: the exact target, install, and lifecycle lines, and the real
+    # undated target section of the changelog, read outside fenced code. Wording is the Lead's (B).
+    php "$script_dir/check-release-artifact-presentation.php" \
+        "$artifact/README.md" "$artifact/SECURITY.md" "$artifact/CHANGELOG.md" "$target" "$format" ||
         return 1
 }
 
@@ -100,22 +100,27 @@ for format in git composer; do
     artifact="$work/$format"
     mkdir "$artifact"
     tar -xf "$work/$format.tar" -C "$artifact"
-    if ! diff -qr "$work/source/src" "$artifact/src"; then
+    # --no-dereference compares a symbolic link as a link, so a link can never stand in for a file.
+    if ! diff -qr --no-dereference "$work/source/src" "$artifact/src"; then
         printf '%s archive runtime tree differs from candidate %s\n' "$format" "$sha" >&2
         exit 1
     fi
     for file in composer.json README.md CHANGELOG.md SECURITY.md LICENSE llms.txt \
         RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php; do
-        test -f "$artifact/$file" || { echo "$format archive missing $file" >&2; exit 1; }
+        if [[ -L "$artifact/$file" || ! -f "$artifact/$file" ]]; then
+            echo "$format archive is missing the regular file $file" >&2
+            exit 1
+        fi
         cmp "$work/source/$file" "$artifact/$file"
     done
     unexpected="$(find "$artifact" \( -name vendor -o -name composer.lock -o -name .git \
         -o -name .idea -o -name .env -o -name '.env.*' -o -name auth.json -o -name '*.pem' -o -name '*.key' \) -print)"
     test -z "$unexpected" || { printf '%s archive has unexpected files:\n%s\n' "$format" "$unexpected" >&2; exit 1; }
+    # The identity is the package name; a committed `version` would contradict the release tag.
     php -r '
         $manifest = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
-        exit(($manifest["name"] ?? null) === "maatify/php-return-target" ? 0 : 1);
-    ' "$artifact/composer.json"
+        exit(($manifest["name"] ?? null) === "maatify/php-return-target" && !array_key_exists("version", $manifest) ? 0 : 1);
+    ' "$artifact/composer.json" || { echo "$format archive composer.json has a wrong package name or a committed version" >&2; exit 1; }
 
     if check_presentation "$format" "$artifact"; then
         printf '[release-artifact] %s archive passed structural checks\n' "$format"
@@ -130,6 +135,12 @@ test "$presentation_failed" = 0
 # Retain the identity and the hashes that Published Artifact Verification consumes: both archives,
 # and every file of each. The evidence is written only after every mechanical check passed.
 file_hash() { php -r 'echo hash_file("sha256", $argv[1]);' "$1"; }
+# Each manifest fails closed on a symbolic link, special file, or unreadable file, so it is captured
+# on its own: a failure inside a group that is part of a `||` list would not stop the script.
+git_files="$(php "$script_dir/release-evidence.php" manifest "$work/git")" \
+    || { echo 'The Git archive file hashes could not be retained; no evidence is written.' >&2; exit 1; }
+composer_files="$(php "$script_dir/release-evidence.php" manifest "$work/composer")" \
+    || { echo 'The Composer archive file hashes could not be retained; no evidence is written.' >&2; exit 1; }
 evidence="$work/evidence"
 {
     printf 'release-artifact-evidence: 1\n'
@@ -138,15 +149,17 @@ evidence="$work/evidence"
     printf 'sha: %s\n' "$sha"
     printf 'git-archive-sha256: %s\n' "$(file_hash "$work/git.tar")"
     printf 'composer-archive-sha256: %s\n' "$(file_hash "$work/composer.tar")"
-    printf '[git-archive-files]\n'
-    php "$script_dir/release-evidence.php" manifest "$work/git"
-    printf '[composer-archive-files]\n'
-    php "$script_dir/release-evidence.php" manifest "$work/composer"
+    printf '[mechanical-results]\n'
+    for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT RP-ID-TARGET RP-INSTALL RP-SEC-LIFECYCLE; do
+        printf '%s A=PASS\n' "$obligation"
+    done
+    printf '[git-archive-files]\n%s\n' "$git_files"
+    printf '[composer-archive-files]\n%s\n' "$composer_files"
 } > "$evidence"
 printf '[release-artifact] evidence: target=%s sha=%s git-archive-sha256=%s composer-archive-sha256=%s\n' \
     "$target" "$sha" "$(file_hash "$work/git.tar")" "$(file_hash "$work/composer.tar")"
 if [[ -n "$evidence_file" ]]; then
-    cp "$evidence" "$evidence_file"
+    cp -n "$evidence" "$evidence_file"
     printf '[release-artifact] evidence file written: %s (sha256 %s)\n' "$evidence_file" "$(file_hash "$evidence")"
 fi
 

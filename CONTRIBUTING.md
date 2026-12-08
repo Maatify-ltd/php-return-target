@@ -16,18 +16,23 @@ and do not add unrelated cleanup to the same change.
 ## Local Verification
 
 Check the installed interpreter first with
-`php scripts/ci/check-php-patch-floor.php <minor>` (`8.4`, `8.5`, or `8.6`). Then run the
-following latest-compatible sequence, which resolves against the actual
-interpreter. CI unsets `config.platform.php` in its workspace; restore
-`composer.json` with `git checkout -- composer.json` afterwards.
+`php scripts/ci/check-php-patch-floor.php <minor>` (`8.4`, `8.5`, or `8.6`). It
+needs the pinned policy and, for PHP 8.6, official evidence for the exact actual
+patch. Then run the sequences below in clean, disposable checkouts, for example
+created with `git worktree add`, and delete them afterwards. The latest-compatible
+sequence unsets `config.platform.php`, which changes `composer.json`; never undo
+that by discarding changes in a working tree that holds your own work.
+
+Latest-compatible, resolved against the actual interpreter:
 
 ```text
 composer validate --strict
-composer update --no-interaction --prefer-dist --no-progress
-composer check:php-constraint
+cp composer.json ../composer.original.json
 composer config --unset platform.php
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
+php scripts/ci/check-php-constraint.php ../composer.original.json
+php scripts/ci/check-php-constraint.php --self-test
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -40,11 +45,16 @@ composer verify:consumer
 composer check:workflows
 ```
 
-Run the following lowest-supported sequence:
+Lowest-supported, on the technical minimum platform `8.4.0` that `composer.json`
+declares (`composer config platform.php` must print `8.4.0`), on a qualified
+PHP 8.4:
 
 ```text
+composer validate --strict
+composer config platform.php
 composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
+composer check:php-constraint
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -55,7 +65,8 @@ composer test:system
 composer check:examples
 ```
 
-Restore the latest-compatible state after the lowest-supported run.
+Rerun the latest-compatible sequence in its own checkout after the lowest
+check; the two never share a working tree.
 
 ## Testing Boundary
 

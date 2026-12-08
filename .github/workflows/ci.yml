@@ -36,9 +36,23 @@ jobs:
       - name: Verify PHP patch floor
         run: php scripts/ci/check-php-patch-floor.php 8.4
       - run: composer validate --strict
-      - name: Resolve at the declared technical minimum platform
-        run: composer update --no-interaction --prefer-dist --no-progress
-      - run: composer check:php-constraint
+      - name: Preserve the original manifest for the technical checks
+        run: cp composer.json "$RUNNER_TEMP/composer.original.json"
+      - name: Resolve latest dependencies against the actual PHP platform
+        run: |
+          composer config --unset platform.php
+          if composer config platform.php >/dev/null 2>&1; then
+            echo 'The virtual platform is still set; resolution would not use the actual interpreter.' >&2
+            exit 1
+          fi
+          echo "Effective config.platform: $(composer config platform)"
+          composer update --no-interaction --prefer-dist --no-progress
+          composer show --platform php | grep -E '^versions'
+      - run: composer check-platform-reqs
+      - name: Verify the original manifest technical boundary
+        run: |
+          php scripts/ci/check-php-constraint.php "$RUNNER_TEMP/composer.original.json"
+          php scripts/ci/check-php-constraint.php --self-test
       - run: php scripts/ci/check-php-patch-floor.php --self-test
       - run: bash scripts/ci/test-release-artifact-verification.sh
       - run: bash scripts/ci/test-published-artifact-verification.sh
@@ -53,17 +67,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           bash scripts/ci/verify-release-artifact.sh "$RELEASE_TARGET" "$CANDIDATE_SHA" "$RUNNER_TEMP/release-artifact-evidence.txt"
           cat "$RUNNER_TEMP/release-artifact-evidence.txt"
-      - name: Resolve latest dependencies against the actual PHP platform
-        run: |
-          composer config --unset platform.php
-          if composer config platform.php >/dev/null 2>&1; then
-            echo 'The virtual platform is still set; resolution would not use the actual interpreter.' >&2
-            exit 1
-          fi
-          echo "Effective config.platform: $(composer config platform)"
-          composer update --no-interaction --prefer-dist --no-progress
-          composer show --platform php | grep -E '^versions'
-      - run: composer check-platform-reqs
       - run: composer audit --no-interaction --abandoned=fail
       - run: composer check:syntax
       - run: composer check:whitespace
@@ -120,8 +123,14 @@ jobs:
       - name: Verify PHP patch floor
         run: php scripts/ci/check-php-patch-floor.php 8.4
       - run: composer validate --strict
-      - run: composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
+      - name: Resolve lowest dependencies at the technical minimum platform
+        run: |
+          test "$(composer config platform.php)" = 8.4.0
+          echo "Effective config.platform: $(composer config platform)"
+          composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
+          composer show --platform php | grep -E '^versions'
       - run: composer check-platform-reqs
+      - run: composer check:php-constraint
       - run: composer audit --no-interaction --abandoned=fail
       - run: composer check:syntax
       - run: composer format:check

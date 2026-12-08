@@ -2,7 +2,9 @@
 
 Use Bash, Composer, PHP, Git, and tar. The repository's archive verifier takes
 an exact Release Candidate version and the full SHA of a candidate commit, and
-optionally the path where it writes the retained evidence.
+optionally the path where it writes the retained evidence. That path must not
+exist yet; the verifier refuses an existing file and writes the evidence only
+after every mechanical check passed, so a failed run leaves none.
 
 Release Artifact Verification (RAV) has two parts. The verifier establishes the
 mechanical (`A`) facts. The Lead then reviews the meaning (`B`) of the complete
@@ -39,20 +41,24 @@ The verifier builds both archives from a fresh clone of the commit. It clears
 inherited repository variables such as `GIT_DIR`, and it uses no global or
 system Git configuration, no configuration passed through the environment, no
 system or user gitattributes file (including `~/.config/git/attributes`), no
-template directory, and no replacement objects. It also clears `TAR_OPTIONS`.
-Local Git and tar settings cannot shape what is qualified. Export rules
+template directory, and no replacement objects. It also clears `TAR_OPTIONS` and
+runs Composer from an empty environment with an isolated home, so inherited
+`COMPOSER*` variables cannot shape the Composer archive.
+Local Git, tar, and Composer settings cannot shape what is qualified. Export rules
 committed in the tree still apply. Because no global configuration is read,
 `safe.directory` cannot be set, so run the verifier from a checkout owned by
 the current user.
 
 ## Mechanical components (`A`)
 
-For both the Git archive and the Composer archive, the verifier checks the
-runtime bytes against the commit, the required files and their bytes, the
-package identity in `composer.json`, prohibited files (`vendor`,
-`composer.lock`, `.git`, editor, secret, and key files), and the exact marker
-lines below. It runs the presentation checks on both archives before it
-decides, so each archive reports its own result.
+For both the Git archive and the Composer archive, the verifier checks that the
+runtime tree and the required files are regular files, never symbolic links,
+with the same bytes as the commit; the package name in `composer.json` and the
+absence of a committed `version`; prohibited files (`vendor`, `composer.lock`,
+`.git`, editor, secret, and key files); and the facts below. It runs the
+presentation checks on both archives before it decides, so each archive reports
+its own result. A symbolic link, special file, or unreadable file in an archive
+fails closed, because the evidence cannot retain it.
 
 For each release presentation obligation of the Library Presentation Standard
 (`RP-…`), the output reports which components it established:
@@ -63,18 +69,15 @@ For each release presentation obligation of the Library Presentation Standard
 | `RP-ID-TARGET`, `RP-INSTALL`, `RP-SEC-LIFECYCLE` | `A+B` | marker lines and install line, exact and once | meaning, visibility, and lifecycle wording |
 | `RP-NO-FALSE-PUB`, `RP-TIME-SCOPE`, `RP-CL-SEMANTIC` | `B` | none | the whole document in context |
 
-### Marker lines
+### Mechanical facts
 
-The checks match text literally. They do not parse shell, Markdown, or HTML,
-and they do not interpret prose, so they prove no meaning. This profile applies
-to this package while it has no Stable support line. The README for the
-candidate must contain:
+The checks match exact lines. They interpret no prose and require no wording or
+keyword, so they prove no meaning: whether a statement such as "unpublished" is
+present, true, visible, or correctly scoped is the Lead's review (`B`). The
+README for the candidate must contain these two lines, each exactly once:
 
-- the line ``**Release artifact target — `<target>` (Release Candidate)**``
-  exactly once;
-- the statement ``At qualification, `<target>` is unpublished.`` exactly once;
-- the install command line `composer require maatify/php-return-target:<target>@RC`
-  exactly once.
+- ``**Release artifact target — `<target>` (Release Candidate)**``
+- `composer require maatify/php-return-target:<target>@RC`
 
 The SECURITY file for the candidate must contain these two lines exactly once:
 
@@ -83,18 +86,22 @@ Release artifact target: `<target>` (Release Candidate).
 No Stable release or Stable support line exists.
 ```
 
-The CHANGELOG must contain the exact undated `<target>` section directly below
-`[Unreleased]`, once.
+The CHANGELOG must contain a real undated `## [<target>]` heading, once,
+directly below `## [Unreleased]`. Headings are read outside fenced code blocks,
+so a fenced example is neither counted as a section nor rejected as a
+duplicate; a document whose only headings are fenced has no section.
 
 ### Retained evidence
 
 When it passes, the verifier writes the evidence file: the package, the exact
 target, the candidate SHA, the SHA-256 of the Git archive and the Composer
-archive, and the SHA-256 of every file of each archive. A failed verification
-writes none. Keep the file, or the CI log that printed it, with the qualification
-record. Published Artifact Verification consumes it, together with the
-Lead's acceptance. Evidence for another candidate, target, or SHA is never
-reused.
+archive, the mechanical result of each `A` component, and the SHA-256 of every
+file of each archive. Keep the file, or the CI log that printed it, with the
+qualification record, and name its SHA-256 in the Lead's acceptance record.
+Published Artifact Verification consumes the evidence together with that
+acceptance and fails closed on evidence that is malformed, incomplete,
+duplicated, reordered, internally inconsistent, or not the content of the
+qualified SHA. Evidence for another candidate, target, or SHA is never reused.
 
 ## Lead review (`B`)
 
@@ -103,7 +110,8 @@ archives (or bytes proven identical to them) together with the verifier output,
 decides the meaning for each `B` component, and checks Publication State and
 the supported-line claims against their authoritative sources:
 
-- the target marker and the unpublished statement are visible outside code;
+- the target marker is visible outside code, and any statement about
+  publication (such as "unpublished") is true and correctly scoped in time;
 - the install target is visible, copyable as written, and no other
   instruction or text competes with it or presents an earlier release as
   current;
@@ -122,8 +130,10 @@ a standard browser hides. A regex or keyword search does not establish meaning.
 The Lead records the acceptance in the ordinary work record for the exact
 package, target, and candidate SHA, identifying the reviewed files, the hashes,
 the applicable verdicts, and the verification results. No separate record
-format, credential, reviewer designation, or proof of identity is needed. A
-structural pass or a passing Final Gate does not qualify a release on its own.
+format, credential, reviewer designation, or proof of identity is needed. The
+record only has to name the package, the exact target, the candidate SHA, the
+SHA-256 of the retained evidence, and the Release Artifact Verification result,
+so that Published Artifact Verification can consume it. A structural pass or a passing Final Gate does not qualify a release on its own.
 
 To help check a rendering method, export the regression specimens and render
 each one with it:

@@ -21,7 +21,7 @@ package=maatify/php-return-target
 repo="$scratch/repo"
 fake="$scratch/fake-bin"
 control="$scratch/control"
-acceptance="https://example.invalid/fixture/lead-acceptance"
+acceptance="$control/acceptance.txt"
 
 git init -q "$repo"
 mkdir -p "$repo/scripts/ci" "$repo/docs/guides" "$repo/examples" "$repo/src"
@@ -90,8 +90,13 @@ case "$command" in
     require)
         cp "$working_dir/composer.json" "$control/consumer-composer.json"
         installed="$working_dir/vendor/maatify/php-return-target"
-        mkdir -p "$working_dir/vendor/composer" "$installed"
-        cp -R "$control/package/." "$installed/"
+        mkdir -p "$working_dir/vendor/composer" "$working_dir/vendor/maatify"
+        if [[ -f "$control/root-symlink" ]]; then
+            ln -s "$control/package" "$installed"
+        else
+            mkdir -p "$installed"
+            cp -R "$control/package/." "$installed/"
+        fi
         [[ ! -d "$control/vendor-extra" ]] || cp -R "$control/vendor-extra/." "$working_dir/vendor/"
         cp "$control/installed.json" "$working_dir/vendor/composer/installed.json"
         cp "$control/composer.lock" "$working_dir/composer.lock"
@@ -119,7 +124,7 @@ chmod +x "$fake/git"
 # Writes the retained evidence for a SHA from its real Git and Composer archives, in the format the
 # release artifact verifier writes.
 make_evidence() {
-    local sha=$1 work
+    local sha=$1 target=${2:-$version} work
     work="$(mktemp -d "$scratch/evidence.XXXXXX")"
     mkdir "$work/git" "$work/src" "$work/composer"
     git -C "$repo" archive "$sha" > "$work/git.tar"
@@ -129,16 +134,30 @@ make_evidence() {
         archive --format=tar --dir="$work" --file=composer >/dev/null 2>&1
     tar -xf "$work/composer.tar" -C "$work/composer"
     {
-        printf 'release-artifact-evidence: 1\npackage: %s\ntarget: %s\nsha: %s\n' "$package" "$version" "$sha"
+        printf 'release-artifact-evidence: 1\npackage: %s\ntarget: %s\nsha: %s\n' "$package" "$target" "$sha"
         printf 'git-archive-sha256: %s\ncomposer-archive-sha256: %s\n' \
             "$(php -r 'echo hash_file("sha256", $argv[1]);' "$work/git.tar")" \
             "$(php -r 'echo hash_file("sha256", $argv[1]);' "$work/composer.tar")"
+        printf '[mechanical-results]\n'
+        for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT RP-ID-TARGET RP-INSTALL RP-SEC-LIFECYCLE; do
+            printf '%s A=PASS\n' "$obligation"
+        done
         printf '[git-archive-files]\n'
         php "$script_dir/release-evidence.php" manifest "$work/git"
         printf '[composer-archive-files]\n'
         php "$script_dir/release-evidence.php" manifest "$work/composer"
     } > "$control/evidence"
     rm -rf "$work"
+    bind_acceptance "$sha" "$target"
+}
+
+# Writes the existing Lead acceptance record the way a Lead record names its subject: the package,
+# the exact target and SHA, the exact retained evidence file by its SHA-256, and a Release Artifact
+# Verification PASS. Tests that alter the evidence call it again to reach the structural checks.
+bind_acceptance() {
+    local sha=${1:-$base_sha} target=${2:-$version}
+    printf 'Release Artifact Verification: PASS\nPackage: %s\nTarget: %s\nSHA: %s\nRetained evidence sha256: %s\n' \
+        "$package" "$target" "$sha" "$(php -r 'echo hash_file("sha256", $argv[1]);' "$control/evidence")" > "$control/acceptance.txt"
 }
 
 # Writes a valid channel and dist installation of $1, tagged as the version; each case then
@@ -148,7 +167,7 @@ use_release() {
     git -C "$repo" tag -f "v$version" "$sha" >/dev/null
     dist="{\"type\":\"zip\",\"url\":\"https://api.github.com/repos/Maatify-ltd/php-return-target/zipball/$sha\",\"reference\":\"$sha\"}"
     source="{\"type\":\"git\",\"url\":\"https://github.com/Maatify-ltd/php-return-target.git\",\"reference\":\"$sha\"}"
-    rm -rf "$control/package" "$control/vendor-extra" "$control/env.log" "$control/consumer-composer.json"
+    rm -rf "$control/package" "$control/vendor-extra" "$control/env.log" "$control/consumer-composer.json" "$control/root-symlink"
     mkdir "$control/package"
     git -C "$repo" archive "$sha" | tar -xf - -C "$control/package"
     printf 'Composer version 2.99.0 fixture\n' > "$control/version"
@@ -188,9 +207,9 @@ expect_pass() {
     }
     [[ "$output" == *"[published-artifact] PASS: $package $version installed from dist at $base_sha"* \
         && "$output" == *'[published-artifact] Composer version 2.99.0 fixture'* \
-        && "$output" == *"Lead acceptance reference: $acceptance"* \
+        && "$output" == *"Lead acceptance record: $acceptance"* \
         && "$output" == *"installed files match the qualified Composer archive of $base_sha"* ]] || {
-        printf 'Missing PASS, Composer version, acceptance reference, or evidence line for %s:\n%s\n' "$description" "$output" >&2
+        printf 'Missing PASS, Composer version, acceptance record, or evidence line for %s:\n%s\n' "$description" "$output" >&2
         exit 1
     }
     printf 'Passed: %s\n' "$description"
@@ -348,23 +367,23 @@ expect_failure 'Installed package gains a file' 'unexpected extra/file.txt' "$ve
 
 sha="$(release_with 'Fixture without llms.txt' git -C "$repo" rm -q llms.txt)"
 use_release "$sha"
-expect_failure 'Required file missing from the tag and the dist' 'installed package is missing llms.txt' "$version" "$sha"
+expect_failure 'Required file missing from the tag and the dist' 'NOT PASS (evidence): the retained git archive evidence has no hash for llms.txt' "$version" "$sha"
 
 export_ignored() { printf 'src/Fixture.php export-ignore\n' > "$repo/.gitattributes"; }
 sha="$(release_with 'Fixture that exports no runtime source' export_ignored)"
 use_release "$sha"
-expect_failure 'Runtime file dropped by an export rule' 'installed package is missing runtime file src/Fixture.php' \
+expect_failure 'Runtime file dropped by an export rule' 'NOT PASS (evidence): the retained evidence has no runtime file under src' \
     "$version" "$sha"
 
 bundled_lock() { printf '{}\n' > "$repo/composer.lock"; }
 sha="$(release_with 'Fixture that bundles composer.lock' bundled_lock)"
 use_release "$sha"
-expect_failure 'Tag and dist bundle composer.lock' 'installed package bundles composer.lock' "$version" "$sha"
+expect_failure 'Tag and dist bundle composer.lock' 'NOT PASS (evidence): the retained git archive evidence lists the prohibited path composer.lock' "$version" "$sha"
 
 bundled_vendor() { mkdir -p "$repo/vendor/acme"; printf 'x\n' > "$repo/vendor/acme/file.txt"; }
 sha="$(release_with 'Fixture that bundles vendor' bundled_vendor)"
 use_release "$sha"
-expect_failure 'Tag and dist bundle vendor' 'installed package bundles a vendor directory' "$version" "$sha"
+expect_failure 'Tag and dist bundle vendor' 'NOT PASS (evidence): the retained git archive evidence lists the prohibited path vendor/acme/file.txt' "$version" "$sha"
 
 # A local replacement object must not stand in for the qualified commit: the tag still resolves to
 # the qualified SHA, but the archive must come from that commit's own tree. The isolated clone never
@@ -418,8 +437,14 @@ expect_failure 'Symbolic link in place of a file' 'installed content differs fro
 use_release "$base_sha"
 expect_failure 'No retained evidence file' 'NOT PASS (evidence): the retained Release Artifact Verification evidence' \
     "$version" "$base_sha" "$scratch/no-such-evidence" "$acceptance"
-expect_failure 'Empty Lead acceptance reference' 'NOT PASS (evidence): the reference to the Lead acceptance' \
-    "$version" "$base_sha" "$control/evidence" '  '
+expect_failure 'Missing Lead acceptance record' 'NOT PASS (evidence): the Lead acceptance record' \
+    "$version" "$base_sha" "$control/evidence" "$scratch/no-such-acceptance"
+: > "$scratch/empty-acceptance"
+expect_failure 'Empty Lead acceptance record' 'NOT PASS (evidence): the Lead acceptance record' \
+    "$version" "$base_sha" "$control/evidence" "$scratch/empty-acceptance"
+printf '   \n' > "$scratch/blank-acceptance"
+expect_failure 'Blank Lead acceptance record' 'NOT PASS (evidence): the Lead acceptance record' \
+    "$version" "$base_sha" "$control/evidence" "$scratch/blank-acceptance"
 
 # Local overrides in the caller's checkout must not shape the reference. With an export-ignore rule
 # in .git/info/attributes or in a core.attributesFile, a dist that lacks the file must still fail,
@@ -472,58 +497,161 @@ if printf '%s\n' "$init_calls" | grep -v ' --template= ' >&2; then
 fi
 printf 'Checked: every isolated git init uses an empty template\n'
 
+# A tag that is missing or differs in this checkout is a local reference: it leaves the cause
+# undetermined and never claims a published content fault.
 use_release "$base_sha"
-expect_failure 'Tag differs from the qualified SHA' "is $base_sha, not the qualified SHA" "$version" "$sha"
-expect_failure 'Missing tag' 'tag v9.8.7-rc.2 is missing' 9.8.7-rc.2 "$base_sha"
+make_evidence "$replacement"
+expect_failure 'Tag differs from the qualified SHA' "NOT PASS (undetermined): tag v$version is $base_sha, not the qualified SHA" \
+    "$version" "$replacement" "$control/evidence" "$acceptance"
+make_evidence "$base_sha" 9.8.7-rc.2
+expect_failure 'Missing tag' 'NOT PASS (undetermined): tag v9.8.7-rc.2 is missing' 9.8.7-rc.2 "$base_sha" "$control/evidence" "$acceptance"
+use_release "$base_sha"
 expect_failure 'Abbreviated SHA' 'Usage:' "$version" "${base_sha:0:12}"
 expect_failure 'Version range' 'Usage:' '^9.8' "$base_sha"
 
-# Retained evidence is immutable input. Each case changes one fact of an otherwise valid release.
+# The Lead acceptance record is consumed, not merely present: it must name this package, version,
+# SHA, and this exact evidence file, and state a Release Artifact Verification PASS.
 use_release "$base_sha"
-sed -i.bak "s/^sha: .*/sha: 2222222222222222222222222222222222222222/" "$control/evidence"
-expect_failure 'Evidence for another SHA' 'NOT PASS (evidence): the retained evidence sha is "2222222222222222222222222222222222222222"' \
+evidence_hash="$(php -r 'echo hash_file("sha256", $argv[1]);' "$control/evidence")"
+accept_case() {
+    local description=$1 expected=$2
+    shift 2
+    printf '%s\n' "$@" > "$control/acceptance.txt"
+    expect_failure "$description" "NOT PASS (evidence): $expected" "$version" "$base_sha"
+}
+accept_case 'Acceptance record without a verdict' 'the Lead acceptance record states no Release Artifact Verification PASS' \
+    "Package: $package" "Target: $version" "SHA: $base_sha" "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record with a failing verdict' 'the Lead acceptance record states a Release Artifact Verification failure' \
+    'Release Artifact Verification: NOT PASS' "Package: $package" "Target: $version" "SHA: $base_sha" "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record with a PASS and a failure statement' 'the Lead acceptance record states a Release Artifact Verification failure' \
+    'Release Artifact Verification: PASS' 'Release Artifact Verification: FAIL' "Package: $package" "Target: $version" "SHA: $base_sha" "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record for another target' "the Lead acceptance record does not name the target $version" \
+    'Release Artifact Verification: PASS' "Package: $package" 'Target: 9.8.7-rc.0' "SHA: $base_sha" "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record for a target that only extends this one' "the Lead acceptance record does not name the target $version" \
+    'Release Artifact Verification: PASS' "Package: $package" "Target: $version.1" "SHA: $base_sha" "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record for another SHA' "the Lead acceptance record does not name the SHA $base_sha" \
+    'Release Artifact Verification: PASS' "Package: $package" "Target: $version" 'SHA: 3333333333333333333333333333333333333333' "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record for another package' "the Lead acceptance record does not name the package $package" \
+    'Release Artifact Verification: PASS' 'Package: maatify/another-package' "Target: $version" "SHA: $base_sha" "Retained evidence sha256: $evidence_hash"
+accept_case 'Acceptance record for other evidence' 'the Lead acceptance record does not name the retained evidence SHA-256' \
+    'Release Artifact Verification: PASS' "Package: $package" "Target: $version" "SHA: $base_sha" 'Retained evidence sha256: 4444444444444444444444444444444444444444444444444444444444444444'
+bind_acceptance "$base_sha"
+expect_pass 'Acceptance record that names the target, SHA, and exact evidence'
+
+# Retained evidence is immutable input. Each case changes one fact of an otherwise valid release.
+# Changing the evidence without a new acceptance fails on the exact-evidence binding...
+use_release "$base_sha"
+sed -i.bak '/^\[composer-archive-files\]$/,$ s/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/' "$control/evidence"
+expect_failure 'Evidence altered after its acceptance' 'NOT PASS (evidence): the Lead acceptance record does not name the retained evidence SHA-256' \
     "$version" "$base_sha"
 
-use_release "$base_sha"
-sed -i.bak 's/^target: .*/target: 9.8.7-rc.0/' "$control/evidence"
-expect_failure 'Evidence for another target' 'NOT PASS (evidence): the retained evidence target is "9.8.7-rc.0"' "$version" "$base_sha"
+# ...so each of the following cases re-binds the acceptance to the altered evidence and reaches the
+# structural checks of the evidence itself.
+evidence_case() {
+    local description=$1 expected=$2
+    shift 2
+    bind_acceptance "$base_sha"
+    expect_failure "$description" "NOT PASS (evidence): $expected" "$@"
+}
+alter_evidence() { sed -i.bak "$1" "$control/evidence"; }
 
 use_release "$base_sha"
-sed -i.bak 's#^package: .*#package: maatify/another-package#' "$control/evidence"
-expect_failure 'Evidence for another package' 'NOT PASS (evidence): the retained evidence package is' "$version" "$base_sha"
+alter_evidence "s/^sha: .*/sha: 2222222222222222222222222222222222222222/"
+evidence_case 'Evidence for another SHA' 'the retained evidence sha is "2222222222222222222222222222222222222222"' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's/^target: .*/target: 9.8.7-rc.0/'
+evidence_case 'Evidence for another target' 'the retained evidence target is "9.8.7-rc.0"' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's#^package: .*#package: maatify/another-package#'
+evidence_case 'Evidence for another package' 'the retained evidence package is' "$version" "$base_sha"
 
 use_release "$base_sha"
 printf 'not evidence\n' > "$control/evidence"
-expect_failure 'Malformed evidence' 'NOT PASS (evidence): the retained Release Artifact Verification evidence is missing or malformed' \
-    "$version" "$base_sha"
+evidence_case 'Malformed evidence' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
 
 use_release "$base_sha"
-sed -i.bak '/^composer-archive-sha256: /d' "$control/evidence"
-expect_failure 'Evidence without the Composer archive hash' 'NOT PASS (evidence): the retained evidence records no composer-archive-sha256' \
-    "$version" "$base_sha"
+alter_evidence 's/^release-artifact-evidence: 1$/release-artifact-evidence: 2/'
+evidence_case 'Evidence with another schema version' 'the retained evidence has an unsupported schema version' "$version" "$base_sha"
 
 use_release "$base_sha"
-sed -i.bak '/^[0-9a-f]\{64\}  llms.txt$/d' "$control/evidence"
-expect_failure 'Evidence without a required file hash' 'NOT PASS (evidence): the retained git archive evidence has no hash for llms.txt' \
-    "$version" "$base_sha"
+alter_evidence '/^release-artifact-evidence: 1$/d'
+evidence_case 'Evidence without the schema header' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
 
 use_release "$base_sha"
-sed -i.bak '/^[0-9a-f]\{64\}  src\//d' "$control/evidence"
-expect_failure 'Evidence without runtime files' 'NOT PASS (evidence): the retained git archive evidence has no runtime file under src' \
-    "$version" "$base_sha"
+alter_evidence '/^composer-archive-sha256: /d'
+evidence_case 'Evidence without the Composer archive hash' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
 
-# The Composer archive hash of one file differs from the installed file, while the qualified content
-# is intact at the tag: a channel fault, so the content is not republished.
 use_release "$base_sha"
-sed -i.bak '/^\[composer-archive-files\]$/,$ s/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/' "$control/evidence"
-expect_failure 'Installed file differs from the retained Composer archive hash' \
-    'NOT PASS (channel): installed content differs from the qualified Composer archive: differs README.md' "$version" "$base_sha"
+alter_evidence 's/^composer-archive-sha256: .*/composer-archive-sha256: not-a-hash/'
+evidence_case 'Evidence with a malformed Composer archive hash' 'the retained evidence records no composer-archive-sha256' "$version" "$base_sha"
 
-# The tag's own content no longer matches the retained Git archive evidence: a content fault.
 use_release "$base_sha"
-sed -i.bak 's/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/' "$control/evidence"
-expect_failure 'Tag content differs from every retained hash' 'NOT PASS (content): installed content differs' "$version" "$base_sha"
+alter_evidence 's/^\(target: .*\)$/\1\ntarget: 9.8.7-rc.0/'
+evidence_case 'Evidence with a duplicated header key' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
 
+use_release "$base_sha"
+alter_evidence '/^RP-CL-STRUCT A=PASS$/d'
+evidence_case 'Evidence without a mechanical result' 'the retained evidence records no mechanical PASS for RP-CL-STRUCT' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's/^RP-DIST A=PASS$/RP-DIST A=FAIL/'
+evidence_case 'Evidence with a failing mechanical result' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence '/^[0-9a-f]\{64\}  llms.txt$/d'
+evidence_case 'Evidence without a required file hash' 'the retained git archive evidence has no hash for llms.txt' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence '/^[0-9a-f]\{64\}  src\//d'
+evidence_case 'Evidence without runtime files' 'the retained evidence has no runtime file under src' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's/^\[git-archive-files\]$/[git-archive-files]\n0000000000000000000000000000000000000000000000000000000000000000  README.md/'
+evidence_case 'Evidence with a conflicting duplicate path (conflicting hash first)' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's/^\(\[composer-archive-files\]\)$/\1\n\1/'
+evidence_case 'Evidence with a duplicated section' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
+
+use_release "$base_sha"
+php -r '
+    $text = file_get_contents($argv[1]);
+    [$head, $rest] = explode("[git-archive-files]\n", $text, 2);
+    [$git, $composer] = explode("[composer-archive-files]\n", $rest, 2);
+    file_put_contents($argv[1], $head . "[composer-archive-files]\n" . $composer . "[git-archive-files]\n" . $git);
+' "$control/evidence"
+evidence_case 'Evidence with its sections out of order' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
+
+use_release "$base_sha"
+printf 'unexpected extra line\n' >> "$control/evidence"
+evidence_case 'Evidence with an unknown line' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's/^\([0-9a-f]\{64\}\)  README.md$/\1  ..\/README.md/'
+evidence_case 'Evidence with a path outside the archive' 'the retained Release Artifact Verification evidence is missing or malformed' "$version" "$base_sha"
+
+# Cross-checks between the two archives and the qualified content: a Git-only change of one file's
+# hash is inconsistent, and a change in both sections does not correspond to the qualified SHA.
+use_release "$base_sha"
+alter_evidence '/^\[git-archive-files\]$/,/^\[composer-archive-files\]$/ s/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/'
+evidence_case 'Git-only hash mismatch of a required file' 'the retained evidence lists different hashes for README.md in the Git and Composer archives' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence '/^\[git-archive-files\]$/,/^\[composer-archive-files\]$/ s/^[0-9a-f]\{64\}  src\/Fixture.php$/0000000000000000000000000000000000000000000000000000000000000000  src\/Fixture.php/'
+evidence_case 'Git-only hash mismatch of a runtime file' 'the retained evidence lists different runtime files or hashes for the Git and Composer archives' "$version" "$base_sha"
+
+use_release "$base_sha"
+alter_evidence 's/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/'
+evidence_case 'Both sections altered consistently, not the qualified content' \
+    "the retained Git archive evidence does not correspond to the content of the qualified SHA $base_sha" "$version" "$base_sha"
+
+# An altered retained hash is a fault of the evidence, never proof that the published tag changed.
+# A moved or unknown local tag, in turn, is only undetermined (above).
+
+# The installed package differs from the retained Composer archive hash while the evidence is valid
+# and bound and the qualified content is intact at its source: the channel did not serve it as qualified.
 use_release "$base_sha"
 printf 'changed\n' >> "$control/package/README.md"
 expect_failure 'Installed content changed, qualified content intact' 'NOT PASS (channel): installed content differs' "$version" "$base_sha"
@@ -534,13 +662,40 @@ expect_failure 'Installed package misses a runtime file' 'NOT PASS (channel): in
     "$version" "$base_sha"
 
 use_release "$base_sha"
+: > "$control/root-symlink"
+expect_failure 'Installed package directory is a symbolic link' 'NOT PASS (channel): the installed package directory is a symbolic link' \
+    "$version" "$base_sha"
+rm "$control/root-symlink"
+
+use_release "$base_sha"
 sed -i.bak 's/"installation-source":"dist"/"installation-source":"source"/' "$control/installed.json"
 expect_failure 'Source fallback is a channel fault' 'NOT PASS (channel): the Composer evidence does not identify the qualified dist installation' \
     "$version" "$base_sha"
 
-# The evidence that the release artifact verifier itself writes is what the verification consumes.
+# The channel's own published reference naming another commit is the only metadata fault claimed as
+# a content fault.
+use_release "$base_sha"
+sed -i.bak "s/zipball\/$base_sha\",\"reference\":\"$base_sha\"/zipball\/$base_sha\",\"reference\":\"0000000000000000000000000000000000000000\"/" \
+    "$control/metadata.json"
+expect_failure 'Channel publishes another reference' 'NOT PASS (content): the channel publishes a reference other than the qualified SHA' \
+    "$version" "$base_sha"
+
+# A local tool failure is not a channel fault: it stays undetermined.
+use_release "$base_sha"
+printf 'Composer could not start\n' > "$control/version"
+expect_failure 'Composer version not recorded is undetermined' 'NOT PASS (undetermined): could not record the Composer version' "$version" "$base_sha"
+
+use_release "$base_sha"
+printf 'other\n' > "$control/preferred-install"
+expect_failure 'Uncontrolled install preference is undetermined' 'NOT PASS (undetermined): the isolated Composer root does not use the controlled configuration' \
+    "$version" "$base_sha"
+
+# The evidence that the release artifact verifier itself writes, and an acceptance record bound to it,
+# are what the verification consumes.
 use_release "$base_sha"
 git -C "$repo" checkout -q --detach "$base_sha"
+rm -f "$control/evidence"
 (cd "$repo" && bash scripts/ci/verify-release-artifact.sh "$version" "$base_sha" "$control/evidence") > /dev/null 2>&1 \
     || { printf 'The release artifact verifier rejected the fixture release\n' >&2; exit 1; }
+bind_acceptance "$base_sha"
 expect_pass 'Evidence written by the release artifact verifier'

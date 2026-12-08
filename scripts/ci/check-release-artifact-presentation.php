@@ -3,23 +3,25 @@
 declare(strict_types=1);
 
 /*
- * Mechanical presentation facts for this package's release candidates, as defined in
+ * Mechanical (A) facts for this package's release candidates, as described in
  * docs/guides/RELEASE_ARTIFACT_VERIFICATION.md: the exact lines that identify the target, the
- * unpublished state, the install target, and the lifecycle marker, each present exactly once.
- * Matching is lexical. The checks do not parse shell, Markdown, or HTML and do not interpret
- * prose, so they prove no meaning: whether the lines are visible, whether the wording is correct,
- * and whether anything competes with them is the Lead's review of the same archives.
+ * install command, and the lifecycle marker, each present exactly once, and the real undated target
+ * section of the changelog directly below `[Unreleased]`. Matching is lexical, except that the
+ * changelog is read for real headings, so a fenced code example is never mistaken for a heading.
+ * The checks interpret no prose and require no wording: whether a statement such as "unpublished"
+ * is true, visible, correctly scoped, or competed with is the Lead's review (B) of the same archives.
  */
 
 $arguments = $argv ?? [];
-if (count($arguments) !== 5) {
-    fwrite(STDERR, "Usage: check-release-artifact-presentation.php <README.md> <SECURITY.md> <target> <format>\n");
+if (count($arguments) !== 6) {
+    fwrite(STDERR, "Usage: check-release-artifact-presentation.php <README.md> <SECURITY.md> <CHANGELOG.md> <target> <format>\n");
     exit(2);
 }
-[, $readmePath, $securityPath, $target, $format] = $arguments;
+[, $readmePath, $securityPath, $changelogPath, $target, $format] = $arguments;
 $readme = file_get_contents($readmePath);
 $security = file_get_contents($securityPath);
-if ($readme === false || $security === false) {
+$changelog = file_get_contents($changelogPath);
+if ($readme === false || $security === false || $changelog === false) {
     exit(1);
 }
 
@@ -45,9 +47,6 @@ function readmeViolation(string $readme, string $target): ?string
     if (count(exactLines($lines, "**Release artifact target — `$target` (Release Candidate)**")) !== 1) {
         return 'the target marker line must appear exactly once';
     }
-    if (substr_count($readme, "At qualification, `$target` is unpublished.") !== 1) {
-        return 'the unpublished statement must appear exactly once';
-    }
     if (count(exactLines($lines, "composer require maatify/php-return-target:$target@RC")) !== 1) {
         return 'the install command line must appear exactly once';
     }
@@ -71,14 +70,63 @@ function securityViolation(string $security, string $target): ?string
     return null;
 }
 
+/**
+ * Lists the level-2 headings that sit outside fenced code blocks, in order.
+ *
+ * @return list<string>
+ */
+function changelogHeadings(string $changelog): array
+{
+    $headings = [];
+    $fence = null;
+    foreach (preg_split('/\R/', $changelog) ?: [] as $line) {
+        if (preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
+            if ($fence === null) {
+                $fence = $match[1];
+            } elseif ($match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence) && trim($match[2]) === '') {
+                $fence = null;
+            }
+            continue;
+        }
+        if ($fence === null && str_starts_with($line, '## [')) {
+            $headings[] = $line;
+        }
+    }
+
+    return $headings;
+}
+
+/**
+ * Returns why the changelog lacks the unique undated target section directly below Unreleased.
+ */
+function changelogViolation(string $changelog, string $target): ?string
+{
+    $headings = changelogHeadings($changelog);
+    if (array_slice($headings, 0, 2) !== ['## [Unreleased]', "## [$target]"]) {
+        return 'the first two real headings must be Unreleased and the undated target section';
+    }
+    if (count(array_keys($headings, "## [$target]", true)) !== 1
+        || count(array_filter($headings, static fn(string $heading): bool => str_starts_with($heading, "## [$target]"))) !== 1) {
+        return 'the target section must be unique';
+    }
+
+    return null;
+}
+
 $violation = readmeViolation($readme, $target);
 if ($violation !== null) {
-    fwrite(STDERR, "$format archive README does not declare the exact unpublished RC and its install target: $violation.\n");
+    fwrite(STDERR, "$format archive README does not declare the exact RC target and install command: $violation.\n");
     exit(1);
 }
 
 $violation = securityViolation($security, $target);
 if ($violation !== null) {
     fwrite(STDERR, "$format archive SECURITY does not declare the exact RC and absence of Stable support: $violation.\n");
+    exit(1);
+}
+
+$violation = changelogViolation($changelog, $target);
+if ($violation !== null) {
+    fwrite(STDERR, "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased: $violation.\n");
     exit(1);
 }

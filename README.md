@@ -51,11 +51,12 @@ This section records the release state when this artifact was qualified, and it 
 - PHP `^8.4` (Composer installation eligibility: PHP 8.4.0 and later within PHP 8, excluding PHP 9)
 - `ext-hash`
 - `ext-json`
+- `ext-openssl` and `ext-sodium`, required transitively through `maatify/crypto`
 - `maatify/crypto` `^1.0`
 - `maatify/exceptions` `^1.0`
 - `maatify/shared-common` `^1.0`
 
-Composer eligibility is not verified support, and it is not a security certification. The CI matrix qualifies Stable PHP `8.4`, `8.5`, and `8.6` interpreters, and nothing here claims support for other minors. Composer does not enforce PHP security patch levels. The Host chooses and operates a PHP release that carries current security fixes.
+Composer eligibility is not verified support, and it is not a security certification. This repository's CI exercises the Stable PHP `8.4`, `8.5`, and `8.6` interpreters that pass its security qualification, and nothing here claims support for other minors or a qualification of this release. Composer does not enforce PHP security patch levels, and this README states no patch floor. The Host chooses and operates a PHP release that carries current security fixes.
 
 ## Installation
 
@@ -115,26 +116,36 @@ The repository defines local and CI gates for Composer validation, Composer 2.10
 
 Before running the local checks, run `php scripts/ci/check-php-patch-floor.php <minor>`
 with the minor of your installed PHP (`8.4`, `8.5`, or `8.6`). The check prints
-the actual PHP version, the pinned security policy snapshot, its basis, and the
-outcome. It requires an unsuffixed Stable release at or above the pinned
-canonical floor for that minor, or, for a minor without a canonical floor, at or
-above the patch that the recorded official php.net evidence verified. It reads
-the floors from the pinned PHP Runtime Security Standard and holds no floor
-table of its own. Run `php scripts/ci/check-php-patch-floor.php --self-test` to
-verify these rules with synthetic interpreter identities. Composer
-eligibility (`require.php`) is checked separately by `composer check:php-constraint`.
+the actual PHP version, the pinned security policy snapshot (Standard, version
+and adoption commit), the basis it relied on, and the outcome. It requires an
+unsuffixed Stable release at or above the pinned canonical floor for that
+minor. For a minor without a canonical floor it requires official php.net
+evidence for the exact actual patch, recorded for the pinned policy snapshot
+with its retrieval date, sources and security basis; a patch that the evidence
+does not list does not qualify by inference from a lower one. It reads the
+floors from the pinned PHP Runtime Security Standard and holds no floor table of
+its own. Run `php scripts/ci/check-php-patch-floor.php --self-test` to verify
+these rules with synthetic interpreter identities. Composer eligibility
+(`require.php`) is checked separately by `composer check:php-constraint`, which
+requires the constraint to be equivalent to the approved `^8.4`; its
+`--self-test` proves that mutated constraints are rejected.
 
-Latest-compatible local sequence, resolved against the actual interpreter. CI
-unsets `config.platform.php` in its workspace; locally, restore `composer.json`
-with `git checkout -- composer.json` afterwards.
+Latest-compatible local sequence, resolved against the actual interpreter. It
+changes `composer.json` (it unsets `config.platform.php`), so run it in a clean,
+disposable checkout, for example `git worktree add ../return-target-latest HEAD`,
+and remove that checkout afterwards. Do not run it in a working tree that holds
+changes you want to keep, and do not discard anything to undo it: delete the
+disposable checkout instead. CI keeps a copy of the original manifest and checks
+it, not the modified one, in the technical step.
 
 ```text
 composer validate --strict
-composer update --no-interaction --prefer-dist --no-progress
-composer check:php-constraint
+cp composer.json ../composer.original.json
 composer config --unset platform.php
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
+php scripts/ci/check-php-constraint.php ../composer.original.json
+php scripts/ci/check-php-constraint.php --self-test
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -147,14 +158,20 @@ composer verify:consumer
 composer check:workflows
 ```
 
-Lowest-supported dependency sequence begins with:
+Lowest-supported dependency sequence, in another clean, disposable checkout. It
+resolves on the technical minimum platform `8.4.0` that `composer.json` already
+declares, so it needs no manifest change, and the real interpreter must be a
+qualified PHP 8.4 (`php scripts/ci/check-php-patch-floor.php 8.4`):
 
 ```text
+composer validate --strict
+composer config platform.php
 composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
 composer check:php-constraint
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
+composer check:whitespace
 composer format:check
 composer analyse
 composer test:unit
@@ -162,7 +179,9 @@ composer test:system
 composer check:examples
 ```
 
-Restore latest-compatible dependencies and rerun the final applicable local sequence after the lowest check. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4`, `8.5`, and `8.6`. Its `Final Gate` aggregates quality, tests,
+The effective platform that `composer config platform.php` prints must be
+`8.4.0`. `composer check-platform-reqs` checks the real interpreter, not the
+virtual platform. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4`, `8.5`, and `8.6`. Its `Final Gate` aggregates quality, tests,
 lowest-dependency resolution, consumer verification, workflow lint, and
 historical release artifact verification.
 

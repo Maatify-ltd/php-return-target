@@ -72,7 +72,8 @@ package-owned mappings are `InvalidReturnTargetConfigurationException` to the
 `ReturnTargetCryptoConfigurationException` to `MAATIFY_ERROR`. Classified codec
 failures remain governed by the codec contract; unknown failures are not blanket-wrapped
 or swallowed. The direct Runtime dependencies are PHP `^8.4`, `ext-hash`, `ext-json`,
-`maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
+`maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`
+(see Composer Ownership for what the PHP constraint does and does not claim).
 
 ## Public API Inventory
 
@@ -232,7 +233,9 @@ The `Adapter/`, `Config/`, `DTO/`, `Exception/`, `Service/`, and `Validation/` r
 
 Composer identity, requirements, dependencies, autoloading, configuration, stability, and distribution metadata are owned by `composer.json`.
 
-The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
+The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`. `ext-openssl` and `ext-sodium` are required transitively through `maatify/crypto`.
+
+The PHP constraint states technical Composer eligibility only: it admits PHP 8.4.0 and later within PHP 8 and excludes PHP 9, with `config.platform.php` at `8.4.0` as the virtual minimum for dependency resolution ([DEC-007](docs/decisions/DEC-007-RC4-PHP-TECHNICAL-COMPATIBILITY.md)). It is not verified support, a security certification, or a patch floor. Which PHP minors this repository's CI exercises is a separate CI matter, and the security qualification of an interpreter is owned by the pinned PHP Runtime Security Standard and checked in CI, not by the Composer constraint. The Host owns the runtime it operates and its security patch level.
 
 ## Technical Consumer Workflow
 

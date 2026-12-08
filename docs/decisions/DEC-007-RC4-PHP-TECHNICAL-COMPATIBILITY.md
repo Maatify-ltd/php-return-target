@@ -12,7 +12,7 @@
 
 ## Context
 
-`DEC-006` set `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0` for `1.0.0-rc.3` solely to enforce security patch floors at Composer resolution time. Since then, `DEC-064` of the pinned Standards separates the package's technical PHP compatibility (`require.php`, `config.platform.php`) from CI/release security qualification and from Host runtime security. The source and its direct dependencies show no technical need for a patch-level minimum: every direct runtime dependency (`maatify/crypto`, `maatify/exceptions`, `maatify/shared-common`) requires PHP `^8.2`, and the source needs PHP 8.4 for its typed class constants and readonly features.
+`DEC-006` set `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0` for `1.0.0-rc.3` solely to enforce security patch floors at Composer resolution time. Since then, `DEC-064` of the pinned Standards separates the package's technical PHP compatibility (`require.php`, `config.platform.php`) from CI/release security qualification and from Host runtime security. The source and its direct dependencies show no technical need for a patch-level minimum: every direct runtime dependency (`maatify/crypto`, `maatify/exceptions`, `maatify/shared-common`) requires PHP `^8.2`, and the F08 diagnostic found no technical requirement above the minor baseline: the source uses no syntax or API that needs a specific 8.4 patch release. The minimum minor `8.4` follows the canonical Composer Standard §15.1 baseline and the recorded technical evidence; this decision does not claim that a language feature available only in PHP 8.4 is required.
 
 ## Decision
 

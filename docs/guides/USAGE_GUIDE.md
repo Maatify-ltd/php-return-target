@@ -6,7 +6,7 @@
 
 ## Requirements and Non-Goals
 
-The package requires PHP `^8.4`, `ext-hash`, `ext-json`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`. The Host must provide a public `KeyProviderInterface` implementation and a `ClockInterface` implementation.
+The package requires PHP `^8.4`, `ext-hash`, `ext-json`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`; `ext-openssl` and `ext-sodium` are required transitively through `maatify/crypto`. The PHP constraint is technical Composer eligibility, not verified support or a security certification, and it states no patch floor: the Host runs and patches the PHP runtime it operates (see the Package Reference, Composer Ownership). The Host must provide a public `KeyProviderInterface` implementation and a `ClockInterface` implementation.
 
 The canonical `HmacReturnTargetService` requires exactly one ACTIVE key with a
 non-empty active key ID. It consumes Host key material through the public

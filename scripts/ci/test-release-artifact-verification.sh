@@ -10,7 +10,9 @@ export GIT_AUTHOR_NAME='Release Verification Fixture' GIT_AUTHOR_EMAIL='fixture@
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 export GIT_AUTHOR_DATE='2026-01-01T12:00:00Z'
 export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
-unset COMPOSER COMPOSER_VENDOR_DIR
+# Inherited Composer settings must not shape the archives: the verifier isolates its own Composer
+# environment, and this test deliberately poisons the inherited one instead of cleaning it.
+export COMPOSER="$scratch/no-such-composer.json" COMPOSER_VENDOR_DIR="$scratch/no-such-vendor"
 export COMPOSER_DISABLE_NETWORK=1 COMPOSER_HOME="$scratch/composer-home" COMPOSER_CACHE_DIR="$scratch/cache"
 
 target=9.8.7-rc.1
@@ -274,7 +276,7 @@ git -C "$candidate" commit -qm 'Premature support claim without valid markers' -
 expect_rejection_in_each_archive 'SECURITY does not declare' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
 
 # Contract cases assert the rule that rejected them, not only the document.
-readme_reason='README does not declare the exact unpublished RC and its install target: '
+readme_reason='README does not declare the exact RC target and install command: '
 security_reason='SECURITY does not declare the exact RC and absence of Stable support: '
 
 expect_rejected_presentation SECURITY.md 'Repeated Stable absence line' \
@@ -308,13 +310,32 @@ expect_rejected_presentation README.md 'Repeated README target marker' \
 **Release artifact target — `9.8.7-rc.1` (Release Candidate)**
 MARKDOWN
 
-expect_rejected_presentation README.md 'Repeated unpublished statement' \
-    "${readme_reason}the unpublished statement must appear exactly once" <<'MARKDOWN'
+# The unpublished statement is a B-only claim (RP-NO-FALSE-PUB, RP-TIME-SCOPE): the Lead reviews its
+# truth and scope, and the mechanical checks neither require nor forbid its wording.
+expect_accepted_presentation README.md 'Repeated unpublished statement is left to the Lead' <<'MARKDOWN'
 
 At qualification, `9.8.7-rc.1` is unpublished.
 MARKDOWN
 
-expect_rejected_rewrite README.md 'Missing unpublished statement' 'README does not declare' \
+expect_accepted_rewrite() {
+    local file=$1 description=$2 expression=$3 output format
+    git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+    perl -0pi -e "$expression" "$candidate/$file"
+    if git -C "$candidate" diff --quiet -- "$file"; then
+        printf 'Rewrite did not change %s for %s\n' "$file" "$description" >&2
+        exit 1
+    fi
+    git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
+    output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)"
+    for format in git composer; do
+        [[ "$output" == *"[release-artifact] $format archive passed structural checks"* ]] || {
+            printf 'Expected %s archive acceptance for %s:\n%s\n' "$format" "$description" "$output" >&2
+            exit 1
+        }
+    done
+    printf 'Accepted in both archives: %s\n' "$description"
+}
+expect_accepted_rewrite README.md 'Absent unpublished wording is left to the Lead' \
     's/At qualification, `9\.8\.7-rc\.1` is unpublished\. //'
 
 expect_accepted_presentation README.md 'Neutral HTML layout and HTML-like text inside a code block' <<'MARKDOWN'
@@ -502,3 +523,82 @@ if "${candidate_check[@]}" "$rejected_sha" "$scratch/rejected-evidence" >/dev/nu
 fi
 [[ ! -e "$scratch/rejected-evidence" ]] || { printf 'A rejected verification wrote evidence\n' >&2; exit 1; }
 printf 'Checked: a rejected verification retains no evidence\n'
+
+# CHANGELOG structure is read from real headings (RP-CL-STRUCT), not from every matching line: a
+# fenced example must neither fail a correct changelog nor stand in for a missing real section.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+printf '\nExample entry format:\n\n```markdown\n## [9.8.7-rc.1] - 2026-01-01\n## [Unreleased]\n```\n' >> "$candidate/CHANGELOG.md"
+git -C "$candidate" commit -qm 'Changelog with a fenced heading example' -- README.md CHANGELOG.md SECURITY.md
+fenced_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" || {
+    printf 'Expected acceptance of a correct changelog with a fenced heading example:\n%s\n' "$fenced_output" >&2
+    exit 1
+}
+printf 'Accepted in both archives: a fenced heading example in a correct changelog\n'
+
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+printf 'Intro only.\n\n```markdown\n## [Unreleased]\n\n## [%s]\n```\n' "$target" > "$candidate/CHANGELOG.md"
+git -C "$candidate" commit -qm 'Changelog whose only headings are fenced' -- README.md CHANGELOG.md SECURITY.md
+expect_rejection_in_each_archive 'CHANGELOG does not contain' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+
+# The manifest identity is the package name with no committed version (RP-MANIFEST).
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json
+printf '%s\n' '{"name":"maatify/php-return-target","type":"library","version":"9.8.7"}' > "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Manifest with a committed version' -- README.md CHANGELOG.md SECURITY.md composer.json
+expect_rejection 'wrong package name or a committed version' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+git -C "$candidate" checkout -q "$candidate_sha" -- composer.json
+
+# A symbolic link never stands in for a required or runtime file, even when it points at the same
+# bytes: file type and bytes must both correspond to the candidate.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src/Fixture.php
+git -C "$candidate" rm -q --cached -- src/Fixture.php
+cp "$candidate/src/Fixture.php" "$candidate/src/Fixture.target"
+rm "$candidate/src/Fixture.php"
+ln -s Fixture.target "$candidate/src/Fixture.php"
+git -C "$candidate" add -- src/Fixture.php src/Fixture.target
+git -C "$candidate" commit -qm 'Runtime file stored as a symbolic link' -- README.md CHANGELOG.md SECURITY.md composer.json src/Fixture.php src/Fixture.target
+symlink_runtime_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" && {
+    printf 'Expected rejection of a runtime symbolic link:\n%s\n' "$symlink_runtime_output" >&2
+    exit 1
+}
+[[ "$symlink_runtime_output" == *'archive runtime tree differs from candidate'* ]] || {
+    printf 'Unexpected rejection of a runtime symbolic link:\n%s\n' "$symlink_runtime_output" >&2
+    exit 1
+}
+printf 'Rejected: a runtime file stored as a symbolic link\n'
+git -C "$candidate" rm -q --cached -- src/Fixture.php src/Fixture.target
+rm -f "$candidate/src/Fixture.php" "$candidate/src/Fixture.target"
+git -C "$candidate" checkout -q "$candidate_sha" -- src/Fixture.php
+
+git -C "$candidate" rm -q --cached -- llms.txt
+rm "$candidate/llms.txt"
+ln -s LICENSE "$candidate/llms.txt"
+git -C "$candidate" add -- llms.txt
+git -C "$candidate" commit -qm 'Required file stored as a symbolic link' -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+symlink_required_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" && {
+    printf 'Expected rejection of a required symbolic link:\n%s\n' "$symlink_required_output" >&2
+    exit 1
+}
+[[ "$symlink_required_output" == *'archive is missing the regular file llms.txt'* ]] || {
+    printf 'Unexpected rejection of a required symbolic link:\n%s\n' "$symlink_required_output" >&2
+    exit 1
+}
+printf 'Rejected: a required file stored as a symbolic link\n'
+git -C "$candidate" rm -q --cached -- llms.txt
+rm -f "$candidate/llms.txt"
+git -C "$candidate" checkout -q "$candidate_sha" -- llms.txt
+
+# Evidence is never overwritten, and an existing file is refused before any work starts.
+existing="$scratch/existing-evidence"
+printf 'previous result\n' > "$existing"
+expect_rejection 'already exists' "${candidate_check[@]}" "$candidate_sha" "$existing"
+[[ "$(cat "$existing")" == 'previous result' ]] || { printf 'An existing evidence file was changed\n' >&2; exit 1; }
+printf 'Checked: an existing evidence file is refused and left unchanged\n'
+
+# The retained evidence is complete: the mechanical results and well-formed, consistent hashes.
+fresh="$scratch/fresh-evidence"
+"${candidate_check[@]}" "$candidate_sha" "$fresh" > /dev/null
+grep -qx '\[mechanical-results\]' "$fresh"
+for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT RP-ID-TARGET RP-INSTALL RP-SEC-LIFECYCLE; do
+    grep -qx "$obligation A=PASS" "$fresh" || { printf 'The evidence lacks %s\n' "$obligation" >&2; exit 1; }
+done
+printf 'Checked: the evidence records the mechanical results\n'

@@ -11,12 +11,12 @@ a supported PHP version, Composer, Git, and tar. The script uses the checkout
 it belongs to, from any working directory, and the checkout must be owned by
 the current user, because the isolated clone reads no `safe.directory`
 setting. Pass the exact published version, the full qualified SHA, the retained
-RAV evidence file, and the reference to the Lead's recorded acceptance (for
-example the link to the GitHub comment that records it).
+RAV evidence file, and a file holding the text of the Lead's existing recorded
+acceptance (for example the saved text of the GitHub comment that records it).
 
 ```bash
 bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha" \
-    "$rav_evidence_file" "$lead_acceptance_reference"
+    "$rav_evidence_file" "$lead_acceptance_record_file"
 ```
 
 ## Input: retained RAV evidence
@@ -24,12 +24,20 @@ bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha" \
 RAV writes the evidence when it is given a third argument (see
 [Release Artifact Verification](RELEASE_ARTIFACT_VERIFICATION.md)). It records
 the package, the exact target, the qualified SHA, the SHA-256 of the Git and
-Composer archives, and the SHA-256 of every file of each archive. Keep that
-file with the qualification record on GitHub, together with the Lead's
-acceptance. PAV needs both. Missing, malformed, incomplete, or conflicting
-evidence, evidence for another package, target, or SHA, and an empty acceptance
-reference are NOT PASS, and the verification never substitutes evidence of
-another release or an archive it generates by itself.
+Composer archives, the mechanical result of each component, and the SHA-256 of
+every file of each archive. Keep that file with the qualification record on
+GitHub, together with the Lead's acceptance. PAV needs both.
+
+PAV consumes the acceptance record; it does not judge it, identify its author,
+or create a record. The text must name the package, the exact version, the
+qualified SHA, and the SHA-256 of this exact evidence file, and state a Release
+Artifact Verification PASS with no failure statement. Evidence that is missing,
+malformed, incomplete, duplicated, reordered, or inconsistent, evidence for
+another package, target, or SHA, an acceptance that is missing, empty, failing,
+or not bound to this exact evidence, and Git archive evidence that is not the
+content of the qualified SHA are all NOT PASS (`evidence`). The verification
+never substitutes evidence of another release or an archive it generates by
+itself.
 
 ## What the command proves
 
@@ -46,7 +54,7 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   checkout from an empty environment, with no system or global Git
   configuration, no system-wide gitattributes (`GIT_CONFIG_NOSYSTEM` and
   `GIT_ATTR_NOSYSTEM`), and no template directory. The list of runtime files
-  and, when a fault must be classified, the Git archive come from that clone.
+  and the Git archive that the retained evidence must match come from that clone.
   Local configuration of the calling checkout cannot shape them. Export rules
   committed in the tree still apply. The calling checkout may be shallow.
 - **Isolation.** Composer starts from an empty environment with its own
@@ -57,8 +65,9 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   repository, and sets `preferred-install` to `dist`.
 - **Recorded inputs.** The output records the Composer version, the effective
   `preferred-install`, `vendor-dir`, and repository, the hash of the retained
-  evidence file, and the acceptance reference. The command fails when it cannot
-  record the Composer version.
+  evidence file, and the acceptance record. The command does not attribute a
+  failure to the channel when it cannot record the Composer version or read the
+  controlled configuration: the cause stays `undetermined`.
 - **Channel and mode.** The channel metadata for the exact version must expose
   a `dist` whose reference is the qualified SHA, and any exposed `source` must
   have the same reference. Every `dist` and `source` entry needs a non-empty
@@ -87,18 +96,27 @@ environment.
 
 ## Result and causes
 
-The command ends with `PASS`, or with `NOT PASS (<cause>)`:
+The command ends with `PASS`, or with `NOT PASS (<cause>)`. A cause is stated
+only when the evidence for it was checked first; the order is the evidence, the
+acceptance record, the content of the qualified SHA, and only then the channel.
 
-- `evidence`: the retained RAV input is missing, incomplete, or for another
-  target, or the acceptance reference is empty.
-- `channel`: the distribution channel failed to serve the qualified content.
-  Examples are metadata, a source fallback, a wrong reference, or installed
-  content that differs while the qualified content is still intact at the tag.
-  Correct the channel and run PAV again, without a new release.
-- `content`: the published immutable content, such as the tag, no longer
-  matches the retained evidence. This needs a new exact release.
-- `undetermined`: the cause cannot be established. The result stays NOT PASS.
-  The command does not declare the version unpublished and never moves a tag.
+- `evidence`: the retained RAV input or the acceptance record is missing,
+  malformed, incomplete, inconsistent, for another target, not bound to this
+  exact evidence, or the Git archive evidence is not the content of the
+  qualified SHA. An altered hash is a fault of the evidence, never proof that
+  published content changed.
+- `channel`: the evidence is valid and the qualified content is intact at its
+  source, but the channel did not resolve, install, or serve exactly that
+  content. Examples are unresolvable metadata, a source fallback, a dist that
+  lacks a file, or installed bytes that differ from the retained Composer
+  archive hashes. Correct the channel and run PAV again, without a new release.
+- `content`: the channel's own published metadata names a reference other than
+  the qualified SHA while the evidence is valid. This needs a new exact release.
+- `undetermined`: the cause cannot be established here. Examples are a tag that
+  is missing or different in this checkout (a local reference that cannot show a
+  published fault) and a local tool or configuration failure. The result stays
+  NOT PASS. The command does not declare the version unpublished and never moves
+  a tag.
 
 The command prints the evidence to keep: package, version, installation mode,
 install path, `dist` and `source` type, URL, and reference, the Composer version,

@@ -3,21 +3,28 @@
 # Installs the exact published version into a fresh, isolated Composer root and proves that
 # Composer installed the dist artifact for the qualified tag, and that every installed file matches
 # the hash retained in the qualified Release Artifact Verification evidence for the Composer
-# archive. It consumes that evidence and the Lead's acceptance reference as immutable input. It does
-# not re-run Release Artifact Verification, re-review the release, or re-qualify the version.
+# archive. It consumes the retained evidence and the existing Lead acceptance record as immutable
+# input: the record must name this package, version, SHA, and the exact evidence file. It does not
+# re-run Release Artifact Verification, re-review the release, or re-qualify the version.
 set -euo pipefail
 
 package=maatify/php-return-target
 
 usage() {
-    printf 'Usage: %s <exact-version> <qualified-sha> <rav-evidence-file> <lead-acceptance-reference>\n' "$0" >&2
+    printf 'Usage: %s <exact-version> <qualified-sha> <rav-evidence-file> <lead-acceptance-record-file>\n' "$0" >&2
     exit 2
 }
 
-# NOT PASS always records its cause: `evidence` (the retained RAV input is missing, incomplete, or
-# for another target), `channel` (the distribution channel failed to serve the qualified content),
-# `content` (the published immutable content no longer matches the retained evidence), or
-# `undetermined` (the cause cannot be established, which stays NOT PASS).
+# NOT PASS always records its cause, established only by evidence that was checked first:
+#   evidence      the retained RAV evidence or the Lead acceptance record is missing, malformed,
+#                 inconsistent, not bound to this exact evidence, or does not correspond to the
+#                 content of the qualified SHA;
+#   channel       the evidence is valid and the qualified content is intact at its source, but the
+#                 channel did not resolve, install, or serve exactly that content;
+#   content       the channel's own published metadata names a different reference than the
+#                 qualified SHA, while the evidence is valid;
+#   undetermined  the cause cannot be established here (for example a missing or different tag in
+#                 this checkout, or a local tool failure). It stays NOT PASS.
 fail() {
     local cause=$1
     shift
@@ -50,11 +57,26 @@ unset TAR_OPTIONS
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo="$(git -C "$script_dir" rev-parse --show-toplevel)" || fail undetermined "$script_dir is not inside a Git checkout"
+[[ -f "$evidence_file" && ! -L "$evidence_file" ]] \
+    || fail evidence "the retained Release Artifact Verification evidence $evidence_file is missing"
+[[ -f "$acceptance" && -s "$acceptance" ]] \
+    || fail evidence "the Lead acceptance record $acceptance is missing or empty"
+
+# The evidence must be well formed and name this exact package, version, and SHA; the existing Lead
+# acceptance record must name them and this exact evidence file. Both are checked before anything
+# is attributed to the channel or the content.
+if ! acceptance_output="$(php "$script_dir/release-evidence.php" acceptance "$acceptance" "$evidence_file" "$package" "$version" "$sha" 2>&1)"; then
+    fail evidence "${acceptance_output#\[release-evidence\] }"
+fi
+if ! evidence_output="$(php "$script_dir/release-evidence.php" validate "$evidence_file" "$package" "$version" "$sha" 2>&1)"; then
+    fail evidence "${evidence_output#\[release-evidence\] }"
+fi
+
+# This checkout's tag is a local reference: a missing or different tag cannot establish a published
+# content fault, so it leaves the cause undetermined.
 tag_sha="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/v$version^{commit}")" \
-    || fail content "tag v$version is missing from this checkout"
-[[ "$tag_sha" == "$sha" ]] || fail content "tag v$version is $tag_sha, not the qualified SHA $sha"
-[[ -f "$evidence_file" ]] || fail evidence "the retained Release Artifact Verification evidence $evidence_file is missing"
-[[ -n "${acceptance//[[:space:]]/}" ]] || fail evidence 'the reference to the Lead acceptance of the Release Artifact Verification is empty'
+    || fail undetermined "tag v$version is missing from this checkout"
+[[ "$tag_sha" == "$sha" ]] || fail undetermined "tag v$version is $tag_sha, not the qualified SHA $sha"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -83,6 +105,15 @@ qualified="$work/qualified"
 [[ "$(isolated git -C "$qualified" rev-parse --verify 'HEAD^{commit}')" == "$sha" ]] \
     || fail undetermined "the isolated clone is not at the qualified SHA $sha"
 
+# The Git archive evidence must correspond to the content of the qualified SHA itself. A SHA's
+# content cannot change, so a mismatch is a fault of the evidence, never of the published content.
+mkdir "$work/qualified-archive"
+isolated git -C "$qualified" archive "$sha" | tar -xf - -C "$work/qualified-archive" \
+    || fail undetermined "could not archive the qualified SHA $sha"
+php "$script_dir/release-evidence.php" matches-git "$evidence_file" "$work/qualified-archive" \
+    || fail evidence "the retained Git archive evidence does not correspond to the content of the qualified SHA $sha"
+printf '[published-artifact] the retained Git archive evidence corresponds to the content of %s\n' "$sha"
+
 # Pin the channel and the install preference in the fresh root instead of inheriting them.
 cat > "$work/consumer/composer.json" <<'JSON'
 {
@@ -106,46 +137,48 @@ composer_isolated() {
 printf '[published-artifact] package %s, version %s, qualified SHA %s\n' "$package" "$version" "$sha"
 printf '[published-artifact] retained evidence: %s (sha256 %s)\n' "$evidence_file" \
     "$(php -r 'echo hash_file("sha256", $argv[1]);' "$evidence_file")"
-printf '[published-artifact] Lead acceptance reference: %s\n' "$acceptance"
+printf '[published-artifact] Lead acceptance record: %s (sha256 %s)\n' "$acceptance" \
+    "$(php -r 'echo hash_file("sha256", $argv[1]);' "$acceptance")"
+printf '[published-artifact] %s\n' "$acceptance_output"
 composer_version="$(composer_isolated --version 2>/dev/null | grep -m1 '^Composer version' || true)"
-[[ -n "$composer_version" ]] || fail channel 'could not record the Composer version'
+[[ -n "$composer_version" ]] || fail undetermined 'could not record the Composer version'
 printf '[published-artifact] %s\n' "$composer_version"
 
 preferred_install="$(composer_isolated config preferred-install)" \
-    || fail channel 'could not read the effective Composer configuration'
-vendor_dir="$(composer_isolated config vendor-dir)" || fail channel 'could not read the effective Composer configuration'
+    || fail undetermined 'could not read the effective Composer configuration'
+vendor_dir="$(composer_isolated config vendor-dir)" || fail undetermined 'could not read the effective Composer configuration'
 printf '[published-artifact] effective config: preferred-install=%s vendor-dir=%s repository=https://repo.packagist.org\n' \
     "$preferred_install" "$vendor_dir"
 [[ "$preferred_install" == dist && "$vendor_dir" == vendor ]] \
-    || fail channel 'the isolated Composer root does not use the controlled configuration'
+    || fail undetermined 'the isolated Composer root does not use the controlled configuration'
 
 composer_isolated show --all --format=json "$package" "$version" > "$work/metadata.json" \
     || fail channel "the channel does not resolve $package $version"
 composer_isolated require "$package:$version$stability_flag" --prefer-install=dist --no-progress \
     || fail channel "Composer could not install $package $version"
 
-php "$script_dir/check-published-artifact-evidence.php" \
+# The channel's own published reference naming another commit is a content fault; any other
+# mismatch of the installation identity is a channel fault.
+if ! metadata_output="$(php "$script_dir/check-published-artifact-evidence.php" \
     "$work/metadata.json" "$work/consumer/vendor/composer/installed.json" "$work/consumer/composer.lock" \
-    "$package" "$version" "$sha" "$work/consumer/vendor/$package" \
-    || fail channel 'the Composer evidence does not identify the qualified dist installation'
+    "$package" "$version" "$sha" "$work/consumer/vendor/$package" 2>&1)"; then
+    printf '%s\n' "$metadata_output" >&2
+    if [[ "$metadata_output" == *'the channel dist reference'* || "$metadata_output" == *'the channel source reference'* ]]; then
+        fail content 'the channel publishes a reference other than the qualified SHA'
+    fi
+    fail channel 'the Composer evidence does not identify the qualified dist installation'
+fi
+printf '%s\n' "$metadata_output"
 
 installed="$work/consumer/vendor/$package"
 
-# The installed package differs from what was qualified. When the qualified content still matches
-# the retained evidence at its source, the channel served the wrong content; when it does not, the
-# published immutable content changed; when the evidence cannot say, the cause stays undetermined.
+# The evidence is valid and the qualified content is intact at its source (checked above), so an
+# installed package that differs from it was not served exactly as qualified: a channel fault.
 installed_fault() {
-    local message=$1
-    mkdir "$work/qualified-archive"
-    if isolated git -C "$qualified" archive "$sha" | tar -xf - -C "$work/qualified-archive" 2>/dev/null; then
-        if php "$script_dir/release-evidence.php" matches-git "$evidence_file" "$work/qualified-archive"; then
-            fail channel "$message; the qualified content is intact at the tag"
-        fi
-        fail content "$message; the tag's content no longer matches the retained evidence"
-    fi
-    fail undetermined "$message"
+    fail channel "$1; the qualified content is intact at its source"
 }
 
+[[ ! -L "$installed" && -d "$installed" ]] || installed_fault 'the installed package directory is a symbolic link or missing'
 for file in composer.json README.md LICENSE CHANGELOG.md SECURITY.md \
     RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md \
     examples/basic_usage.php llms.txt; do
@@ -157,7 +190,7 @@ while IFS= read -r file; do
     [[ -f "$installed/$file" ]] || installed_fault "installed package is missing runtime file $file"
     runtime_files=$((runtime_files + 1))
 done < <(isolated git -C "$qualified" ls-tree -r --name-only "$sha" -- src)
-[[ "$runtime_files" -gt 0 ]] || fail content "the tag has no runtime files under src"
+[[ "$runtime_files" -gt 0 ]] || fail evidence "the qualified SHA has no runtime files under src"
 [[ ! -e "$installed/vendor" ]] || installed_fault 'installed package bundles a vendor directory'
 [[ ! -e "$installed/composer.lock" ]] || installed_fault 'installed package bundles composer.lock'
 
