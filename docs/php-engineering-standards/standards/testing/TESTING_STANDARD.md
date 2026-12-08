@@ -5,7 +5,7 @@
 ## Standard Metadata
 
 - **Standard ID:** `std-testing`
-- **Standard Version:** `4.0.0`
+- **Standard Version:** `5.1.0`
 - **Standard Version Format:** `MAJOR.MINOR.PATCH`
 
 This document establishes the canonical, repository-wide Testing Standard for the Maatify ecosystem. Its primary purpose is to protect implemented behavior from regressions and unintended damage during future development.
@@ -138,7 +138,7 @@ A fixed regression MUST be accompanied by a test capable of detecting recurrence
 
 #### Release Verification Regression Fixtures
 
-A RAV or PAV regression test that simulates a release-qualified archive MUST use deterministic, test-owned inputs representing the target's qualification state. The test MUST run locally independently of live release documentation, network access, and the presence of a local release tag. Keep reused fixture properties in one test-owned source. Apply the applicable release presentation contract to the simulated artifact and retain the relevant required-file, byte/hash, installation-evidence, and cleanup checks of the verifier under test. CI reference, actual historical archive checks, and real PAV remain governed by `std-ci-workflow` §§2.5 and 2.6.
+RAV regression coverage tests pre-publication qualification: required-file and archive integrity, exact package/target/SHA correspondence, and completeness and correspondence of retained acceptance evidence. PAV regression coverage tests post-publication consumption: exact published version, installation mode, package/reference/hash correspondence, and correct classification of channel versus content faults. PAV consumes qualified evidence and MUST NOT repeat semantic Lead review. Keep the gates' fixtures and failure responsibilities distinct; neither gate inherits the other's checks. Tests MUST use deterministic, test-owned inputs for qualification state and MUST run locally without live release documentation, network access, or a local release tag. Keep reused fixture properties in one test-owned source. Retain applicable byte/hash, installation-evidence, and cleanup checks. CI reference, historical archive checks, and real PAV remain governed by `std-ci-workflow` §§2.5–2.6.
 
 ##### Qualified Archive Fixture Example
 
@@ -152,13 +152,7 @@ return [
 ];
 ```
 
-The verifier accepts the qualified presentation. Test the following mutations independently and make each installed specimen byte-identical to its matching reference. The verifier must still reject the specimen on presentation grounds.
-
-| Mutated file | Evidence of an invalid qualification state |
-| --- | --- |
-| README | The package or version identity is wrong, or an install command requests the wrong exact target, including a competing command alongside the correct one. |
-| CHANGELOG | The target heading contains a publication date, including a dated duplicate after an undated heading. |
-| SECURITY | The text asserts that a support line is already available for the unpublished target. |
+Coverage MUST include applicable cases for missing or prohibited files, byte/hash or package/target/SHA mismatch, incomplete or failing acceptance evidence, incorrect publication or support claims, distribution failure, and unauthorized source fallback. Tests MUST assert completeness and correspondence of evidence, not simulate or prescribe human judgment. They MUST NOT impose reviewer identity, credential, designation, or profile-file mechanisms. Do not add test volume solely to mirror wording changes. Preserve other independent applicable Testing Standard obligations.
 
 ### 4.6. Internal-Only Refactors
 If an internal refactor does not create or change externally observable behavior, and existing E2E/system coverage already protects the behavior, that existing coverage MAY be sufficient. The rule is about behavioral protection, not test-count inflation. You are NOT required to write a new E2E test for every trivial internal change.
@@ -179,6 +173,7 @@ Host architecture verification and behavioral Regression/System/E2E verification
 
 ---
 
+
 ## 5. Completion and Readiness Semantics
 
 Implementation completion REQUIRES the appropriate combination of testing layers.
@@ -194,6 +189,16 @@ Where the feature depends on a real workflow or integration chain, appropriate s
 For artifacts covered by Section 3.4, completion and readiness also require the Consumer Verification Harness evidence defined there.
 
 ## 6. Version History
+
+### `5.1.0`
+
+- Issue #231 removes reviewer-proof and profile-specific regression specimens while retaining tests for verifier-established integrity failures, evidence completeness, and correspondence. Suites compliant with the prior requirements remain compliant: `NORMATIVE / BACKWARD_COMPATIBLE_CONTRACT_CHANGE` (Minor).
+- Owner-confirmed protected baseline: `5.0.0`, artifact blob `f2ab8669841fccbbc2bc05c7eb9a077dee0d2120` at snapshot `028ae948ee1750d7ecb212991dd70049cd42d079`; resulting candidate `5.1.0`. This records the Owner's baseline direction and does not assert an unavailable Completed VALID Adoption or formal Freeze record. No Owner Version Finalization, release, or consumer Upgrade is claimed.
+
+### `5.0.0`
+
+- Issue #220 (`DEC-063`): §4.5 *Required Specimen Classes* requires each Release Artifact Verification or Published Artifact Verification regression suite to cover the accepted, mechanical-FAIL, NOT QUALIFIED, authorization, and PAV classes that apply to it, as defined with `std-ci-workflow` §2.5–2.6. The qualified-archive mutations now require that the gate does not reach RAV PASS, through either a mechanical failure or a recorded semantic FAIL. A previously compliant suite can become non-compliant. `NORMATIVE / BREAKING_CONTRACT_CHANGE` (Major class).
+- Frozen Version Baseline `4.0.0`, exact artifact blob `dcbd7806c2db99ee0ce59956a93fa5c2d992a026`, proven by a completed VALID consumer Adoption at upstream Adoption Commit `88059312fe18b845e345d1b2b6d3042376e93c73` (identity withheld per `DEC-042`). The calculation is made once from this baseline: Major → Mutable Candidate `5.0.0`. No Owner Version Finalization, Freeze, release, or consumer Adoption/Upgrade is claimed.
 
 ### `4.0.0`
 

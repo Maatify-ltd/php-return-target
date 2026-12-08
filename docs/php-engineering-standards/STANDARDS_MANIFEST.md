@@ -5,9 +5,9 @@
 - **Overall Resolution Status:** `VALID`
 - **Adoption Model:** Selective pinned adoption
 - **Upstream Repository:** `https://github.com/Maatify-ltd/php-engineering-standards.git`
-- **Adoption Commit:** `88059312fe18b845e345d1b2b6d3042376e93c73`
-- **Adoption Date:** `2026-11-29`
-- **Latest Applicability Re-evaluation:** `2026-11-29` against the exact Adoption Commit.
+- **Adoption Commit:** `14505abd4e3790a02c0e0830aa3bd273ebbc0e70`
+- **Adoption Date:** `2026-12-08`
+- **Latest Applicability Re-evaluation:** `2026-12-08` against the exact Adoption Commit.
 - **Additional Standards:** None
 - **Explicit Exceptions/Overrides:** None
 
@@ -16,7 +16,7 @@
 All files below are copied from the exact Adoption Commit recorded above.
 
 - [Standards Adoption Standard](standards/STANDARDS_ADOPTION_STANDARD_AR.md) — `std-standards-adoption` `5.0.2`
-- [Composer Package Profile](standards/profiles/COMPOSER_PACKAGE_PROFILE.md) — `composer-package` `5.0.0`
+- [Composer Package Profile](standards/profiles/COMPOSER_PACKAGE_PROFILE.md) — `composer-package` `6.0.0`
 - [Repository Governance Profile](standards/profiles/REPOSITORY_GOVERNANCE_PROFILE.md) — `repository-governance` `4.0.0`
 
 ## Pinned Operational Assets Set
@@ -31,7 +31,7 @@ All files below are copied from the exact Adoption Commit recorded above.
 
 ### Activation 1: `composer-package`
 
-- **Profile Version:** `5.0.0`
+- **Profile Version:** `6.0.0`
 - **Scope:** `/`
 - **Resolution Status:** `VALID`
 - **Exception State:** `NONE`
@@ -51,11 +51,12 @@ These are the final Stage 2 applicable standards for the two activations at `/`,
 
 | Standard ID | Version | Local path | Resolution provenance |
 |---|---:|---|---|
-| `std-package-building` | `7.0.0` | [PACKAGE_BUILDING_STANDARD.md](standards/packages/PACKAGE_BUILDING_STANDARD.md) | Direct requirement of `composer-package` at `/`; standalone Composer package |
-| `std-composer-package` | `8.0.0` | [COMPOSER_PACKAGE_STANDARD.md](standards/packages/COMPOSER_PACKAGE_STANDARD.md) | Direct requirement of `composer-package` at `/`; repository is the standalone package root |
-| `std-ci-workflow` | `8.0.0` | [CI_WORKFLOW_STANDARD.md](standards/packages/CI_WORKFLOW_STANDARD.md) | Direct requirement of `composer-package` at `/`; package CI scope |
-| `std-library-presentation` | `7.0.0` | [LIBRARY_PRESENTATION_STANDARD.md](standards/packages/LIBRARY_PRESENTATION_STANDARD.md) | Direct requirement of `composer-package` at `/`; standalone reusable package presentation scope |
-| `std-testing` | `4.0.0` | [TESTING_STANDARD.md](standards/testing/TESTING_STANDARD.md) | Direct requirement of `composer-package` at `/`; package testing scope |
+| `std-package-building` | `7.1.1` | [PACKAGE_BUILDING_STANDARD.md](standards/packages/PACKAGE_BUILDING_STANDARD.md) | Direct requirement of `composer-package` at `/`; standalone Composer package |
+| `std-composer-package` | `10.0.0` | [COMPOSER_PACKAGE_STANDARD.md](standards/packages/COMPOSER_PACKAGE_STANDARD.md) | Direct requirement of `composer-package` at `/`; repository is the standalone package root |
+| `std-ci-workflow` | `10.1.0` | [CI_WORKFLOW_STANDARD.md](standards/packages/CI_WORKFLOW_STANDARD.md) | Direct requirement of `composer-package` at `/`; package CI scope |
+| `std-php-runtime-security` | `1.0.0` | [PHP_RUNTIME_SECURITY_STANDARD.md](standards/php/PHP_RUNTIME_SECURITY_STANDARD.md) | Direct requirement of `composer-package` at `/`; the package owns automated CI and release qualification as a standalone reusable Composer package |
+| `std-library-presentation` | `7.0.1` | [LIBRARY_PRESENTATION_STANDARD.md](standards/packages/LIBRARY_PRESENTATION_STANDARD.md) | Direct requirement of `composer-package` at `/`; standalone reusable package presentation scope |
+| `std-testing` | `5.1.0` | [TESTING_STANDARD.md](standards/testing/TESTING_STANDARD.md) | Direct requirement of `composer-package` at `/`; package testing scope |
 | `std-php-source-documentation` | `1.0.0` | [PHP_SOURCE_DOCUMENTATION_STANDARD.md](standards/php/PHP_SOURCE_DOCUMENTATION_STANDARD.md) | Direct requirement of `composer-package` at `/`; the package owns manually maintained PHP source |
 | `std-php-coding-style` | `1.0.3` | [PHP_CODING_STYLE_STANDARD.md](standards/php/PHP_CODING_STYLE_STANDARD.md) | Direct requirement of `composer-package` at `/`; the package owns manually maintained PHP code |
 | `std-documentation-lifecycle` | `3.1.1` | [DOCUMENTATION_LIFECYCLE_STANDARD_AR.md](standards/governance/DOCUMENTATION_LIFECYCLE_STANDARD_AR.md) | Direct requirement of both active profiles; package owns durable documentation and repository governance records |
@@ -66,6 +67,6 @@ These are the final Stage 2 applicable standards for the two activations at `/`,
 
 ## Resolution Summary
 
-Both profiles apply at the standalone package root and neither extends another profile. The 13 unique candidates resolve to the 12 listed standards. Public Contract Evolution applies to the published Return Target consumer contract. External Provider Verification is excluded because the package owns no provider-specific contract. The package owns manually maintained PHP, tests and governance documentation. It owns no database or persistence layer, so the conditional SQL, PDO and shared Persistence requirements do not apply.
+Both profiles apply at the standalone package root and neither extends another profile. The 14 unique candidates resolve to the 13 listed standards. Public Contract Evolution applies to the published Return Target consumer contract. External Provider Verification is excluded because the package owns no provider-specific contract. The package owns manually maintained PHP, tests and governance documentation. It owns no database or persistence layer, so the conditional SQL, PDO and shared Persistence requirements do not apply.
 
-This upgrade replaces pin `d3dd98b8d82c8bcdd65614fe4ed80853bdcdcc73` with the exact upstream snapshot recorded above. No explicit additional standards or exceptions apply.
+This upgrade replaces pin `88059312fe18b845e345d1b2b6d3042376e93c73` with the exact upstream snapshot recorded above. No explicit additional standards or exceptions apply.
