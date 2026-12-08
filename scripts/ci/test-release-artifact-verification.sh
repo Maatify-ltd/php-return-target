@@ -602,3 +602,70 @@ for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT RP-ID-TARGET RP-INST
     grep -qx "$obligation A=PASS" "$fresh" || { printf 'The evidence lacks %s\n' "$obligation" >&2; exit 1; }
 done
 printf 'Checked: the evidence records the mechanical results\n'
+
+# RP-CL-STRUCT reads real level-2 headings: not text inside an HTML comment, not an extra section
+# between Unreleased and the target, and not a duplicated heading with a legal indent. Fenced and
+# commented examples never count, and a legal closing sequence does.
+changelog_case() {
+    local description=$1 verdict=$2 content=$3 output
+    git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+    printf '%b' "$content" > "$candidate/CHANGELOG.md"
+    git -C "$candidate" commit -qm "Changelog case: $description" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+    if [[ "$verdict" == reject ]]; then
+        expect_rejection_in_each_archive 'CHANGELOG does not contain' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+    else
+        output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" || {
+            printf 'Expected acceptance for the changelog case %s:\n%s\n' "$description" "$output" >&2
+            exit 1
+        }
+        printf 'Accepted in both archives: changelog case %s\n' "$description"
+    fi
+}
+changelog_case 'headings only inside an HTML comment' reject "<!--\n## [Unreleased]\n\n## [$target]\n-->\nIntro.\n"
+changelog_case 'an extra section between Unreleased and the target' reject "## [Unreleased]\n\n## Other section\n\n## [$target]\n"
+changelog_case 'a duplicated dated target heading with a legal indent' reject "## [Unreleased]\n\n## [$target]\n\n  ## [$target] - 2026-01-01\n"
+changelog_case 'a dated target heading instead of the undated one' reject "## [Unreleased]\n\n## [$target] - 2026-01-01\n"
+changelog_case 'a setext duplicate of the target' reject "## [Unreleased]\n\n## [$target]\n\n[$target]\n----\n"
+changelog_case 'real headings after a commented example' accept "<!--\n## [9.9.9]\n-->\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'headings with legal closing hashes' accept "## [Unreleased] ##\n\n## [$target] ##\n"
+changelog_case 'a multi-line comment between the two headings' accept "## [Unreleased]\n\n<!--\n## [Other]\n-->\n\n## [$target]\n"
+
+# The evidence must be accepted by the reader that later consumes it, and a path that the line-oriented
+# evidence cannot represent is never a mechanical PASS.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+git -C "$candidate" commit -qm 'Restore the baseline' -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt || true
+baseline_evidence="$scratch/baseline-evidence"
+"${candidate_check[@]}" "$candidate_sha" "$baseline_evidence" > /dev/null
+php "$script_dir/release-evidence.php" validate "$baseline_evidence" maatify/php-return-target "$target" "$candidate_sha" \
+    || { printf 'The evidence that the verifier wrote is not accepted by the evidence reader\n' >&2; exit 1; }
+printf 'Checked: the evidence that the verifier writes is accepted by the evidence reader\n'
+
+odd_name=$'src/odd\tname.php'
+printf '<?php\n' > "$candidate/$odd_name"
+git -C "$candidate" add -- "$odd_name"
+git -C "$candidate" commit -qm 'Runtime file with a control character in its name' -- "$odd_name"
+odd_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" "$scratch/odd-evidence" 2>&1)" && {
+    printf 'Expected rejection of a path with a control character:\n%s\n' "$odd_output" >&2
+    exit 1
+}
+[[ ( "$odd_output" == *'cannot represent'* || "$odd_output" == *'illegal character'* ) && ! -e "$scratch/odd-evidence" ]] || {
+    printf 'Unexpected rejection or an evidence file for a path with a control character:\n%s\n' "$odd_output" >&2
+    exit 1
+}
+[[ "$odd_output" != *'A=PASS'* ]] || { printf 'A mechanical PASS was reported for an unrepresentable path\n' >&2; exit 1; }
+printf 'Rejected: a path that the evidence cannot represent, with no evidence and no mechanical PASS\n'
+git -C "$candidate" rm -q -- "$odd_name"
+git -C "$candidate" commit -qm 'Remove the odd file' -- "$odd_name"
+
+# One prohibited-path list serves the verifier, the evidence, and the published check, including
+# directories that are empty.
+prohibited_root="$scratch/prohibited"
+mkdir -p "$prohibited_root/a/.git" "$prohibited_root/b/vendor" "$prohibited_root/c/.env.local" "$prohibited_root/ok/src"
+: > "$prohibited_root/d.pem"
+: > "$prohibited_root/ok/src/file.php"
+prohibited_list="$(php "$script_dir/release-evidence.php" prohibited "$prohibited_root")"
+for expected in a/.git b/vendor c/.env.local d.pem; do
+    grep -qx "$expected" <<< "$prohibited_list" || { printf 'The prohibited list misses %s:\n%s\n' "$expected" "$prohibited_list" >&2; exit 1; }
+done
+! grep -q '^ok' <<< "$prohibited_list" || { printf 'The prohibited list names an allowed path\n' >&2; exit 1; }
+printf 'Checked: the prohibited-path list includes empty directories and excludes allowed paths\n'

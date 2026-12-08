@@ -136,16 +136,20 @@ disposable checkout, for example `git worktree add ../return-target-latest HEAD`
 and remove that checkout afterwards. Do not run it in a working tree that holds
 changes you want to keep, and do not discard anything to undo it: delete the
 disposable checkout instead. CI keeps a copy of the original manifest and checks
-it, not the modified one, in the technical step.
+it, not the modified one, in the technical step. The original is copied to a unique temporary file and removed at the end, never next to the checkout. The `!` line stops the sequence if a `config.platform.php` override remains, including one from a global Composer configuration, as the CI step does; it must pass before resolution.
 
 ```text
 composer validate --strict
-cp composer.json ../composer.original.json
+original="$(mktemp)"
+cp composer.json "$original"
 composer config --unset platform.php
+! composer config platform.php >/dev/null 2>&1
+composer config platform
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
-php scripts/ci/check-php-constraint.php ../composer.original.json
+php scripts/ci/check-php-constraint.php "$original"
 php scripts/ci/check-php-constraint.php --self-test
+rm -f "$original"
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace

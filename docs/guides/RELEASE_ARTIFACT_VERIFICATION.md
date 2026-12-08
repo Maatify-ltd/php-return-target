@@ -54,11 +54,17 @@ the current user.
 For both the Git archive and the Composer archive, the verifier checks that the
 runtime tree and the required files are regular files, never symbolic links,
 with the same bytes as the commit; the package name in `composer.json` and the
-absence of a committed `version`; prohibited files (`vendor`, `composer.lock`,
-`.git`, editor, secret, and key files); and the facts below. It runs the
+absence of a committed `version`; prohibited entries, files or directories even
+when empty, anywhere in the archive (`vendor`, `composer.lock`, `.git`, `.idea`,
+`.env`, `.env.*`, `auth.json`, `*.pem`, `*.key`; one list serves the verifier,
+the retained evidence, and Published Artifact Verification); and the facts below. It runs the
 presentation checks on both archives before it decides, so each archive reports
-its own result. A symbolic link, special file, or unreadable file in an archive
-fails closed, because the evidence cannot retain it.
+its own result. A symbolic link, special file, unreadable file, or a path that
+the line-oriented evidence cannot represent (such as one with a control
+character) fails closed, because the evidence cannot retain it. The verifier
+validates the evidence with the same reader that Published Artifact Verification
+uses before it writes or reports anything, so it never reports a mechanical
+PASS for evidence that reader would refuse.
 
 For each release presentation obligation of the Library Presentation Standard
 (`RP-…`), the output reports which components it established:
@@ -86,10 +92,15 @@ Release artifact target: `<target>` (Release Candidate).
 No Stable release or Stable support line exists.
 ```
 
-The CHANGELOG must contain a real undated `## [<target>]` heading, once,
-directly below `## [Unreleased]`. Headings are read outside fenced code blocks,
-so a fenced example is neither counted as a section nor rejected as a
-duplicate; a document whose only headings are fenced has no section.
+The CHANGELOG must contain a real undated `## [<target>]` heading, once, as the
+level-2 heading that directly follows `## [Unreleased]`. The check reads the
+headings a renderer would show: fenced code blocks and HTML comments are skipped,
+so an example there is neither counted nor rejected; an ATX heading may be
+indented by up to three spaces or end with closing hashes; a setext underline
+makes its text line a heading; and another level-2 heading between the two, a
+dated or duplicated target heading, or a document whose only headings are
+fenced or commented has no valid section. This is structural recognition for
+this check only, not a Markdown renderer.
 
 ### Retained evidence
 
@@ -131,9 +142,17 @@ The Lead records the acceptance in the ordinary work record for the exact
 package, target, and candidate SHA, identifying the reviewed files, the hashes,
 the applicable verdicts, and the verification results. No separate record
 format, credential, reviewer designation, or proof of identity is needed. The
-record only has to name the package, the exact target, the candidate SHA, the
-SHA-256 of the retained evidence, and the Release Artifact Verification result,
-so that Published Artifact Verification can consume it. A structural pass or a passing Final Gate does not qualify a release on its own.
+record is the Lead's recorded result copied as written, in the vocabulary the
+verifier prints: one overall line, `Release Artifact Verification: PASS` with the
+package, the exact target, the candidate SHA, and the SHA-256 of the retained
+evidence on that same line, and one line per obligation stating its recorded
+components (`RP-MANIFEST A=PASS`; `RP-INSTALL A=PASS B=PASS`;
+`RP-NO-FALSE-PUB B=PASS`). Published Artifact Verification only checks that this
+recorded result is complete, unambiguous, and about this exact evidence: an
+A-only, pending, failing, duplicated, or missing result, or a PASS for another
+candidate, is not accepted. It does not judge meaning, derive a verdict, or
+identify a reviewer. A structural pass or a passing Final Gate does not qualify
+a release on its own.
 
 To help check a rendering method, export the regression specimens and render
 each one with it:

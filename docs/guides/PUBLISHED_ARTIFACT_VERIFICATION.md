@@ -28,10 +28,16 @@ Composer archives, the mechanical result of each component, and the SHA-256 of
 every file of each archive. Keep that file with the qualification record on
 GitHub, together with the Lead's acceptance. PAV needs both.
 
-PAV consumes the acceptance record; it does not judge it, identify its author,
-or create a record. The text must name the package, the exact version, the
-qualified SHA, and the SHA-256 of this exact evidence file, and state a Release
-Artifact Verification PASS with no failure statement. Evidence that is missing,
+PAV consumes the acceptance record; it does not judge it, derive a verdict,
+identify its author, or create a record. The text is the Lead's recorded result
+as written in the work record: one `Release Artifact Verification: PASS` line
+that names the package, the exact version, the qualified SHA, and the SHA-256 of
+this exact evidence file, and one line per release presentation obligation with
+its recorded components (`RP-MANIFEST A=PASS`, `RP-INSTALL A=PASS B=PASS`,
+`RP-NO-FALSE-PUB B=PASS`, and so on, as the verifier prints them). A missing,
+duplicated, A-only, pending, or failing result, any failure or pending statement
+about Release Artifact Verification, and a PASS that does not name this candidate
+and evidence on its own line are not accepted. Evidence that is missing,
 malformed, incomplete, duplicated, reordered, or inconsistent, evidence for
 another package, target, or SHA, an acceptance that is missing, empty, failing,
 or not bound to this exact evidence, and Git archive evidence that is not the
@@ -108,15 +114,22 @@ acceptance record, the content of the qualified SHA, and only then the channel.
 - `channel`: the evidence is valid and the qualified content is intact at its
   source, but the channel did not resolve, install, or serve exactly that
   content. Examples are unresolvable metadata, a source fallback, a dist that
-  lacks a file, or installed bytes that differ from the retained Composer
-  archive hashes. Correct the channel and run PAV again, without a new release.
-- `content`: the channel's own published metadata names a reference other than
-  the qualified SHA while the evidence is valid. This needs a new exact release.
+  lacks a file or has an extra prohibited entry (a directory counts even when it
+  is empty), metadata that does not identify the qualified dist installation
+  (including one that names another reference), or installed bytes that differ
+  from the retained Composer archive hashes. Composer failing to read or install
+  the version is a channel fault only when the channel reports it as not found or
+  not downloadable. Correct the channel and run PAV again, without a new release.
 - `undetermined`: the cause cannot be established here. Examples are a tag that
   is missing or different in this checkout (a local reference that cannot show a
-  published fault) and a local tool or configuration failure. The result stays
-  NOT PASS. The command does not declare the version unpublished and never moves
-  a tag.
+  published fault), a solver, platform, or other local failure, a Composer failure
+  that says nothing about the channel, and a local tool or configuration failure.
+  The result stays NOT PASS. The command does not declare the version
+  unpublished and never moves a tag.
+
+This command never states that the published immutable content is faulty:
+channel metadata and a local tag cannot show that, and such a conclusion belongs
+to the Publication State procedure and its own evidence.
 
 The command prints the evidence to keep: package, version, installation mode,
 install path, `dist` and `source` type, URL, and reference, the Composer version,

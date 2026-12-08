@@ -71,7 +71,9 @@ function securityViolation(string $security, string $target): ?string
 }
 
 /**
- * Lists the level-2 headings that sit outside fenced code blocks, in order.
+ * Lists the texts of the level-2 headings that a renderer would show, in order. Fenced code blocks
+ * and HTML comments are skipped, ATX headings may be indented by up to three spaces and may close
+ * with hashes, and a setext underline (`---`) turns the preceding text line into a heading.
  *
  * @return list<string>
  */
@@ -79,17 +81,53 @@ function changelogHeadings(string $changelog): array
 {
     $headings = [];
     $fence = null;
+    $inComment = false;
+    $previous = '';
     foreach (preg_split('/\R/', $changelog) ?: [] as $line) {
-        if (preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
-            if ($fence === null) {
+        if (!$inComment) {
+            if ($fence === null && preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
                 $fence = $match[1];
-            } elseif ($match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence) && trim($match[2]) === '') {
-                $fence = null;
+                $previous = '';
+                continue;
             }
-            continue;
+            if ($fence !== null) {
+                if (preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $line, $match) === 1
+                    && $match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence)) {
+                    $fence = null;
+                }
+                continue;
+            }
         }
-        if ($fence === null && str_starts_with($line, '## [')) {
-            $headings[] = $line;
+        // Remove the HTML comment spans, which can open and close across lines.
+        $visible = '';
+        $offset = 0;
+        while ($offset < strlen($line)) {
+            if ($inComment) {
+                $end = strpos($line, '-->', $offset);
+                if ($end === false) {
+                    break;
+                }
+                $inComment = false;
+                $offset = $end + 3;
+                continue;
+            }
+            $start = strpos($line, '<!--', $offset);
+            if ($start === false) {
+                $visible .= substr($line, $offset);
+                break;
+            }
+            $visible .= substr($line, $offset, $start - $offset);
+            $inComment = true;
+            $offset = $start + 4;
+        }
+        if (preg_match('/^ {0,3}##(?!#)(?:[ \t]+(.*?))?[ \t]*(?:#+[ \t]*)?$/', $visible, $match) === 1) {
+            $headings[] = trim($match[1] ?? '');
+            $previous = '';
+        } elseif ($previous !== '' && preg_match('/^ {0,3}-+[ \t]*$/', $visible) === 1) {
+            $headings[] = $previous;
+            $previous = '';
+        } else {
+            $previous = preg_match('/^ {4}/', $visible) === 1 ? '' : trim($visible);
         }
     }
 
@@ -102,11 +140,10 @@ function changelogHeadings(string $changelog): array
 function changelogViolation(string $changelog, string $target): ?string
 {
     $headings = changelogHeadings($changelog);
-    if (array_slice($headings, 0, 2) !== ['## [Unreleased]', "## [$target]"]) {
-        return 'the first two real headings must be Unreleased and the undated target section';
+    if (array_slice($headings, 0, 2) !== ['[Unreleased]', "[$target]"]) {
+        return 'the first two level-2 headings must be Unreleased and the undated target section';
     }
-    if (count(array_keys($headings, "## [$target]", true)) !== 1
-        || count(array_filter($headings, static fn(string $heading): bool => str_starts_with($heading, "## [$target]"))) !== 1) {
+    if (count(array_filter($headings, static fn(string $heading): bool => str_starts_with($heading, "[$target]"))) !== 1) {
         return 'the target section must be unique';
     }
 

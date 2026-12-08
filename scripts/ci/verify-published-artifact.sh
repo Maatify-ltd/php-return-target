@@ -20,11 +20,15 @@ usage() {
 #                 inconsistent, not bound to this exact evidence, or does not correspond to the
 #                 content of the qualified SHA;
 #   channel       the evidence is valid and the qualified content is intact at its source, but the
-#                 channel did not resolve, install, or serve exactly that content;
-#   content       the channel's own published metadata names a different reference than the
-#                 qualified SHA, while the evidence is valid;
-#   undetermined  the cause cannot be established here (for example a missing or different tag in
-#                 this checkout, or a local tool failure). It stays NOT PASS.
+#                 channel did not resolve or serve exactly that content (the channel reports the
+#                 version or file as not found or not downloadable, publishes metadata that does
+#                 not identify the qualified dist installation, or serves different bytes);
+#   undetermined  the cause cannot be established here: a missing or different tag in this
+#                 checkout, a local tool, platform, or solver failure, or an unclassified failure.
+#                 It stays NOT PASS.
+# This command never states that the published immutable content itself is faulty. Metadata and a
+# local tag alone cannot show that; such a conclusion belongs to the Publication State procedure
+# and its own evidence, not to this mechanical check.
 fail() {
     local cause=$1
     shift
@@ -152,20 +156,29 @@ printf '[published-artifact] effective config: preferred-install=%s vendor-dir=%
 [[ "$preferred_install" == dist && "$vendor_dir" == vendor ]] \
     || fail undetermined 'the isolated Composer root does not use the controlled configuration'
 
-composer_isolated show --all --format=json "$package" "$version" > "$work/metadata.json" \
-    || fail channel "the channel does not resolve $package $version"
-composer_isolated require "$package:$version$stability_flag" --prefer-install=dist --no-progress \
-    || fail channel "Composer could not install $package $version"
+# A failing Composer call is a channel fault only when the channel itself reports that the version
+# or its dist is not found or cannot be downloaded. A solver, platform, or other local failure, or
+# one that says nothing about the channel, stays undetermined.
+channel_pattern='Could not find|could not be found|Failed to download|could not be downloaded|curl error|HTTP/[0-9.]+ [45][0-9][0-9]|returned HTTP'
+composer_call_failed() {
+    local message=$1 log=$2
+    cat "$log" >&2
+    if grep -Eq "$channel_pattern" "$log"; then
+        fail channel "$message; the channel reports it as not found or not downloadable"
+    fi
+    fail undetermined "$message; the failure does not show that the channel is at fault"
+}
+composer_isolated show --all --format=json "$package" "$version" > "$work/metadata.json" 2> "$work/show.err" \
+    || composer_call_failed "Composer could not read the metadata of $package $version" "$work/show.err"
+composer_isolated require "$package:$version$stability_flag" --prefer-install=dist --no-progress > "$work/require.out" 2>&1 \
+    || composer_call_failed "Composer could not install $package $version" "$work/require.out"
 
-# The channel's own published reference naming another commit is a content fault; any other
-# mismatch of the installation identity is a channel fault.
+# Metadata that does not identify the qualified dist installation, including a published reference
+# other than the qualified SHA, is a channel fault: the qualified content is intact at its source.
 if ! metadata_output="$(php "$script_dir/check-published-artifact-evidence.php" \
     "$work/metadata.json" "$work/consumer/vendor/composer/installed.json" "$work/consumer/composer.lock" \
     "$package" "$version" "$sha" "$work/consumer/vendor/$package" 2>&1)"; then
     printf '%s\n' "$metadata_output" >&2
-    if [[ "$metadata_output" == *'the channel dist reference'* || "$metadata_output" == *'the channel source reference'* ]]; then
-        fail content 'the channel publishes a reference other than the qualified SHA'
-    fi
     fail channel 'the Composer evidence does not identify the qualified dist installation'
 fi
 printf '%s\n' "$metadata_output"

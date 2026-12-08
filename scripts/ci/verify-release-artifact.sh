@@ -113,8 +113,10 @@ for format in git composer; do
         fi
         cmp "$work/source/$file" "$artifact/$file"
     done
-    unexpected="$(find "$artifact" \( -name vendor -o -name composer.lock -o -name .git \
-        -o -name .idea -o -name .env -o -name '.env.*' -o -name auth.json -o -name '*.pem' -o -name '*.key' \) -print)"
+    # One prohibited-path list for the archive, the evidence, and Published Artifact Verification;
+    # directories count even when they are empty.
+    unexpected="$(php "$script_dir/release-evidence.php" prohibited "$artifact")" \
+        || { echo "$format archive entries could not be listed" >&2; exit 1; }
     test -z "$unexpected" || { printf '%s archive has unexpected files:\n%s\n' "$format" "$unexpected" >&2; exit 1; }
     # The identity is the package name; a committed `version` would contradict the release tag.
     php -r '
@@ -156,6 +158,10 @@ evidence="$work/evidence"
     printf '[git-archive-files]\n%s\n' "$git_files"
     printf '[composer-archive-files]\n%s\n' "$composer_files"
 } > "$evidence"
+# The evidence must be accepted by the same reader that later consumes it, before it is written or
+# reported: an archive that cannot be represented is not a mechanical PASS.
+php "$script_dir/release-evidence.php" validate "$evidence" maatify/php-return-target "$target" "$sha" \
+    || { echo 'The retained evidence does not validate; no evidence is written and there is no mechanical PASS.' >&2; exit 1; }
 printf '[release-artifact] evidence: target=%s sha=%s git-archive-sha256=%s composer-archive-sha256=%s\n' \
     "$target" "$sha" "$(file_hash "$work/git.tar")" "$(file_hash "$work/composer.tar")"
 if [[ -n "$evidence_file" ]]; then

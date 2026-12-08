@@ -23,16 +23,20 @@ created with `git worktree add`, and delete them afterwards. The latest-compatib
 sequence unsets `config.platform.php`, which changes `composer.json`; never undo
 that by discarding changes in a working tree that holds your own work.
 
-Latest-compatible, resolved against the actual interpreter:
+Latest-compatible, resolved against the actual interpreter. The original manifest is copied to a unique temporary file, not next to the checkout, and removed at the end. The `!` line stops the sequence if a `config.platform.php` override remains, including one from a global Composer configuration, exactly as the CI step does:
 
 ```text
 composer validate --strict
-cp composer.json ../composer.original.json
+original="$(mktemp)"
+cp composer.json "$original"
 composer config --unset platform.php
+! composer config platform.php >/dev/null 2>&1
+composer config platform
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
-php scripts/ci/check-php-constraint.php ../composer.original.json
+php scripts/ci/check-php-constraint.php "$original"
 php scripts/ci/check-php-constraint.php --self-test
+rm -f "$original"
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
