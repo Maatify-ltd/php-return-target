@@ -25,15 +25,16 @@ usage() {
 #                 evidence digest that the Lead accepted, or does not correspond to the content
 #                 of the qualified SHA; or the acceptance inputs are missing or malformed;
 #   channel       the evidence is valid and the qualified content is intact at its source, but the
-#                 channel did not resolve or serve exactly that content (the channel reports the
-#                 version or file as not found or not downloadable, publishes metadata that does
-#                 not identify the qualified dist installation, or serves different bytes);
+#                 channel did not serve exactly that content: it publishes metadata that does not
+#                 identify the qualified dist installation (including a source fallback), or
+#                 serves bytes that differ from the retained Composer archive;
 #   undetermined  the cause cannot be established here: a missing or different tag in this
-#                 checkout, a local tool, platform, or solver failure, or an unclassified failure.
-#                 It stays NOT PASS.
+#                 checkout, or any failing Composer call, whose output is kept but never read as
+#                 evidence of the cause. It stays NOT PASS.
 # This command never states that the published immutable content itself is faulty. Metadata and a
-# local tag alone cannot show that; such a conclusion belongs to the Publication State procedure
-# and its own evidence, not to this mechanical check.
+# local tag alone cannot show that, and availability is not integrity: a content fault established
+# independently, with its own evidence, requires a new exact release (CI Workflow Standard
+# 2.6 and 2.7); it is not attributed to Publication State alone.
 fail() {
     local cause=$1
     shift
@@ -161,20 +162,16 @@ printf '[published-artifact] effective config: preferred-install=%s vendor-dir=%
 [[ "$preferred_install" == dist && "$vendor_dir" == vendor ]] \
     || fail undetermined 'the isolated Composer root does not use the controlled configuration'
 
-# A failing Composer call is a channel fault only on definitive channel evidence in its output: the
-# exact package and exact version reported as not found, or an HTTP error status for a request to the
-# pinned repository or to this package's own dist URL. Generic wording ("Could not find", "curl
-# error") is not evidence: it also comes from a missing local executable, a local DNS failure, or a
-# solver or platform problem. Without definitive evidence the cause stays undetermined, with the log.
+# A failing Composer call is never attributed to the channel from its output. Error prose cannot
+# identify the request, the version, or the reason: a message about another version, a local
+# executable, a DNS failure, or a solver or platform problem all read alike. The cause stays
+# undetermined with the log kept; the Lead may settle it in the ordinary work record from evidence,
+# without requalification. Confirmed failures remain channel faults below: metadata that does not
+# identify the qualified dist installation, a source fallback, and installed bytes that differ.
 composer_call_failed() {
     local message=$1 log=$2
     cat "$log" >&2
-    if { grep -F "$package" "$log" | grep -F "$version" | grep -Eiq 'could not find|not found'; } \
-        || { grep -E 'https://(repo\.packagist\.org|api\.github\.com/repos/Maatify-ltd/php-return-target)[^ ]*' "$log" \
-            | grep -Eq 'HTTP/[0-9.]+ [45][0-9][0-9]|returned HTTP [45][0-9][0-9]|HTTP [45][0-9][0-9]'; }; then
-        fail channel "$message; the channel reported the exact package version or its dist as missing"
-    fi
-    fail undetermined "$message; the output does not show that the channel is at fault"
+    fail undetermined "$message; the output is kept and does not establish the cause"
 }
 composer_isolated show --all --format=json "$package" "$version" > "$work/metadata.json" 2> "$work/show.err" \
     || composer_call_failed "Composer could not read the metadata of $package $version" "$work/show.err"

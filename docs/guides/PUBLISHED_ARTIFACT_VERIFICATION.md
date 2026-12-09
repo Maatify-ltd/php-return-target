@@ -114,19 +114,19 @@ accepted digest, the content of the qualified SHA, and only then the channel.
   qualified SHA. An altered hash is a fault of the evidence, never proof that
   published content changed.
 - `channel`: the evidence is valid and the qualified content is intact at its
-  source, but the channel did not resolve, install, or serve exactly that
-  content. Examples are unresolvable metadata, a source fallback, a dist that
+  source, but the channel did not serve exactly that content. Examples are
+  metadata that cannot be checked against it, a source fallback, a dist that
   lacks a file or has an extra prohibited entry (a directory counts even when it
   is empty), metadata that does not identify the qualified dist installation
   (including one that names another reference), or installed bytes that differ
-  from the retained Composer archive hashes. Composer failing to read or install
-  the version is a channel fault only on definitive channel evidence in its
-  output: the exact package and version reported as not found, or an HTTP error
-  status for a request to the pinned repository or to this package's own dist
-  URL. Generic wording such as "Could not find" or "curl error" is not
-  evidence, because a missing local executable or a local DNS failure produces
-  it too. Correct the channel and run PAV again, without a new release.
-- `undetermined`: the cause cannot be established here. Examples are a tag that
+  from the retained Composer archive hashes. A failing Composer call is never
+  classified `channel` from its output (see `undetermined`). Correct the channel and run PAV again, without a new release.
+- `undetermined`: the cause cannot be established here. Any failing `composer
+  show` or `composer require` is `undetermined`: its output is kept in the log
+  but is not read as evidence, because it cannot identify the request, the
+  version, or the reason (a message about another version, a missing local
+  executable, or a DNS failure read alike). The Lead may settle the cause in the
+  ordinary work record from evidence, without requalification. Other examples are a tag that
   is missing or different in this checkout (a local reference that cannot show a
   published fault), a solver, platform, or other local failure, a Composer failure
   that says nothing about the channel, and a local tool or configuration failure.

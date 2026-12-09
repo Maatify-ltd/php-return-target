@@ -663,32 +663,32 @@ sed -i.bak "s/zipball\/$base_sha\",\"reference\":\"$base_sha\"/zipball\/$base_sh
 expect_failure 'Channel metadata names another reference' 'NOT PASS (channel): the Composer evidence does not identify the qualified dist installation' \
     "$version" "$base_sha"
 
-# A Composer call that fails is a channel fault only when the channel reports the version or its dist
-# as not found or not downloadable; a solver or platform failure, or silence, stays undetermined.
-use_release "$base_sha"
-printf 'Could not find package maatify/php-return-target with version 9.8.7-rc.1.\n' > "$control/show-fail"
-expect_failure 'Channel reports the version as not found' 'NOT PASS (channel): Composer could not read the metadata' "$version" "$base_sha"
-rm "$control/show-fail"
-use_release "$base_sha"
-printf 'The "https://api.github.com/repos/Maatify-ltd/php-return-target/zipball/%s" file could not be downloaded (HTTP/2 404)\n' "$base_sha" > "$control/require-fail"
-expect_failure 'Channel reports the dist as not downloadable' 'NOT PASS (channel): Composer could not install' "$version" "$base_sha"
-rm "$control/require-fail"
-use_release "$base_sha"
-printf 'Your requirements could not be resolved to an installable set of packages. php 8.2.0 does not satisfy ^8.4\n' > "$control/require-fail"
-expect_failure 'A solver or platform failure is undetermined' 'NOT PASS (undetermined): Composer could not install' "$version" "$base_sha"
-rm "$control/require-fail"
-use_release "$base_sha"
-printf 'Could not find the composer executable. curl error 6 while downloading: Could not resolve host\n' > "$control/show-fail"
-expect_failure 'Generic not-found or DNS wording is not channel evidence' 'NOT PASS (undetermined): Composer could not read the metadata' "$version" "$base_sha"
-rm "$control/show-fail"
-use_release "$base_sha"
-printf 'The "https://example.invalid/other" file could not be downloaded (HTTP/2 404)\n' > "$control/require-fail"
-expect_failure 'An HTTP error for an unrelated URL is not channel evidence' 'NOT PASS (undetermined): Composer could not install' "$version" "$base_sha"
-rm "$control/require-fail"
-use_release "$base_sha"
-printf 'unexpected local failure\n' > "$control/show-fail"
-expect_failure 'An unclassified Composer failure is undetermined' 'NOT PASS (undetermined): Composer could not read the metadata' "$version" "$base_sha"
-rm "$control/show-fail"
+# A Composer call that fails is never attributed to the channel from its output, whatever it says:
+# each message below, including a not-found for another version, stays undetermined with the log.
+fail_case() {
+    local description=$1 file=$2 text=$3 expected=$4
+    use_release "$base_sha"
+    printf "$text" > "$control/$file"
+    expect_failure "$description" "$expected" "$version" "$base_sha"
+    rm "$control/$file"
+}
+fail_case 'Not found for the exact version is not attributed to the channel' show-fail \
+    'Could not find package maatify/php-return-target with version 9.8.7-rc.1.\n' \
+    'NOT PASS (undetermined): Composer could not read the metadata'
+fail_case 'Not found for another version (rc.10) is not attributed to the channel' show-fail \
+    'Could not find package maatify/php-return-target with version 9.8.7-rc.10.\n' \
+    'NOT PASS (undetermined): Composer could not read the metadata'
+fail_case 'An HTTP 404 for the dist URL is not attributed to the channel' require-fail \
+    'The "https://api.github.com/repos/Maatify-ltd/php-return-target/zipball/%s" file could not be downloaded (HTTP/2 404)\n' \
+    'NOT PASS (undetermined): Composer could not install'
+fail_case 'Generic not-found or DNS wording is undetermined' show-fail \
+    'Could not find the composer executable. curl error 6 while downloading: Could not resolve host\n' \
+    'NOT PASS (undetermined): Composer could not read the metadata'
+fail_case 'A solver or platform failure is undetermined' require-fail \
+    'Your requirements could not be resolved to an installable set of packages. php 8.2.0 does not satisfy ^8.4\n' \
+    'NOT PASS (undetermined): Composer could not install'
+fail_case 'An unclassified Composer failure is undetermined' show-fail 'unexpected local failure\n' \
+    'NOT PASS (undetermined): Composer could not read the metadata'
 
 # A prohibited directory in the installed tree fails even when it is empty and changes no hash.
 use_release "$base_sha"

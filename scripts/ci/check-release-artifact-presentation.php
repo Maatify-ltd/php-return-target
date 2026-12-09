@@ -79,7 +79,7 @@ function securityViolation(string $security, string $target): ?string
 /**
  * Lists the texts of the level-2 headings that a renderer would show, in order. Fenced code blocks,
  * HTML comments, and literal HTML blocks (CommonMark kinds 1, 6 and 7) are skipped, ATX headings may be indented by up to three spaces and may close
- * with hashes, and a setext underline (`---`) turns the preceding text line into a heading.
+ * with hashes, and a setext underline (`---`) turns the whole preceding paragraph into a heading.
  *
  * @return list<string>
  */
@@ -92,23 +92,10 @@ function changelogHeadings(string $changelog): array
     $previous = '';
     foreach (preg_split('/\R/', $changelog) ?: [] as $line) {
         if (!$inComment) {
-            if ($fence === null && preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
-                $fence = $match[1];
-                $previous = '';
-                continue;
-            }
-            if ($fence !== null) {
-                if (preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $line, $match) === 1
-                    && $match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence)) {
-                    $fence = null;
-                }
-                continue;
-            }
-        }
-        if (!$inComment) {
-            // A CommonMark HTML block is literal markup, not Markdown: a heading-looking line inside
-            // it is no heading. Kinds 1 (pre, script, style, textarea) end at their closing tag;
-            // kinds 6 (block-level tags) and 7 (a lone complete tag) end at the next blank line.
+            // An open HTML block takes priority over every other construct: its lines are literal
+            // markup, so a fence marker or a heading-looking line inside it is neither. Kinds 1
+            // (pre, script, style, textarea) end at their closing tag; kinds 6 (block-level tags)
+            // and 7 (a lone complete tag) end at the next blank line.
             if ($html === 'closing-tag') {
                 if (preg_match('#</(pre|script|style|textarea)>#i', $line) === 1) {
                     $html = null;
@@ -119,6 +106,18 @@ function changelogHeadings(string $changelog): array
                 if (trim($line) === '') {
                     $html = null;
                     $previous = '';
+                }
+                continue;
+            }
+            if ($fence === null && preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
+                $fence = $match[1];
+                $previous = '';
+                continue;
+            }
+            if ($fence !== null) {
+                if (preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $line, $match) === 1
+                    && $match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence)) {
+                    $fence = null;
                 }
                 continue;
             }
@@ -163,7 +162,13 @@ function changelogHeadings(string $changelog): array
             $headings[] = $previous;
             $previous = '';
         } else {
-            $previous = preg_match('/^ {4}/', $visible) === 1 ? '' : trim($visible);
+            // A paragraph keeps all of its lines: a setext underline makes the whole paragraph the
+            // heading, so its text is every line joined by a newline, not the last line alone.
+            if (trim($visible) === '' || ($previous === '' && preg_match('/^ {4}/', $visible) === 1)) {
+                $previous = '';
+            } else {
+                $previous = $previous === '' ? trim($visible) : $previous . "\n" . trim($visible);
+            }
         }
     }
 

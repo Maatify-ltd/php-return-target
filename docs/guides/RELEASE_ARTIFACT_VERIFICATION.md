@@ -97,9 +97,10 @@ level-2 heading that directly follows `## [Unreleased]`. The check reads the
 headings a renderer would show: fenced code blocks, HTML comments, and literal
 HTML blocks (a `pre`, `script`, `style`, or `textarea` element up to its closing
 tag, and a block-level element such as `div` or `details` up to the next blank
-line) are skipped, so an example there is neither counted nor rejected; an ATX heading may be
+line) are skipped, so an example there is neither counted nor rejected, and an
+open HTML block takes priority over a fence marker inside it; an ATX heading may be
 indented by up to three spaces or end with closing hashes; a setext underline
-makes its text line a heading; and another level-2 heading between the two, a
+makes the whole paragraph above it, every line, the heading text; and another level-2 heading between the two, a
 dated or duplicated target heading, or a document whose only headings are
 fenced, commented, or inside an HTML block has no valid section. This is
 structural recognition for document-level constructs only, not a Markdown
@@ -120,8 +121,9 @@ qualified SHA. Evidence for another candidate, target, or SHA is never reused.
 
 ## Lead review (`B`)
 
-The Lead reads the complete raw README, SECURITY, and CHANGELOG from both
-archives (or bytes proven identical to them) together with the verifier output,
+The Lead reads the complete raw release-facing files of both archives (or
+bytes proven identical to them), not only README, SECURITY, and CHANGELOG, and
+the relevant retained evidence, together with the verifier output,
 decides the meaning for each `B` component, and checks Publication State and
 the supported-line claims against their authoritative sources:
 
