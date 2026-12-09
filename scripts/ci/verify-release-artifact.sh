@@ -54,13 +54,25 @@ if [[ "$script_dir" != "$(cd "$root/scripts/ci" 2>/dev/null && pwd -P)" ]]; then
     echo 'Run scripts/ci/verify-release-artifact.sh from the candidate checkout itself, not a copy elsewhere.' >&2
     exit 1
 fi
+# The file that Bash is actually running, which can be a saved copy beside the canonical verifier, is
+# the one whose bytes must equal the candidate's verifier. Hashing only the canonical path would let a
+# modified copy in the same directory run while the canonical file passes.
+invoked="$script_dir/$(basename "${BASH_SOURCE[0]}")"
 for input in scripts/ci/verify-release-artifact.sh scripts/ci/check-release-artifact-presentation.php \
     scripts/ci/release-evidence.php; do
     candidate_blob="$(git -C "$root" rev-parse --verify --quiet "$sha:$input")" || {
         echo "Candidate $sha has no $input; it cannot be verified under its own contract." >&2
         exit 1
     }
-    if [[ "$(git -C "$root" hash-object --no-filters -- "$root/$input")" != "$candidate_blob" ]]; then
+    checked="$root/$input"
+    if [[ "$input" == scripts/ci/verify-release-artifact.sh ]]; then
+        [[ "$(git -C "$root" hash-object --no-filters -- "$checked")" == "$candidate_blob" ]] || {
+            echo "$input in this checkout differs from candidate $sha; run the verifier from a checkout of $sha." >&2
+            exit 1
+        }
+        checked="$invoked"
+    fi
+    if [[ "$(git -C "$root" hash-object --no-filters -- "$checked")" != "$candidate_blob" ]]; then
         echo "$input in this checkout differs from candidate $sha; run the verifier from a checkout of $sha." >&2
         exit 1
     fi
@@ -165,8 +177,21 @@ php "$script_dir/release-evidence.php" validate "$evidence" maatify/php-return-t
 printf '[release-artifact] evidence: target=%s sha=%s git-archive-sha256=%s composer-archive-sha256=%s\n' \
     "$target" "$sha" "$(file_hash "$work/git.tar")" "$(file_hash "$work/composer.tar")"
 if [[ -n "$evidence_file" ]]; then
-    cp -n "$evidence" "$evidence_file"
-    printf '[release-artifact] evidence file written: %s (sha256 %s)\n' "$evidence_file" "$(file_hash "$evidence")"
+    # The destination was free at the start, but another process may have created it since. Creation
+    # is exclusive (noclobber), so an existing file is never overwritten, and a success is claimed
+    # only when the bytes that were kept hash to the evidence this run produced. A file that this
+    # command created and could not complete is removed; one it did not create is never touched.
+    expected_hash="$(file_hash "$evidence")"
+    if ! ( set -o noclobber; cat "$evidence" > "$evidence_file" ) 2>/dev/null; then
+        echo "The evidence file $evidence_file could not be created without overwriting; nothing was written and there is no mechanical PASS." >&2
+        exit 1
+    fi
+    if [[ "$(file_hash "$evidence_file")" != "$expected_hash" ]]; then
+        rm -f -- "$evidence_file"
+        echo "The evidence file $evidence_file does not hold the evidence of this run; it was removed and there is no mechanical PASS." >&2
+        exit 1
+    fi
+    printf '[release-artifact] evidence file written: %s (sha256 %s)\n' "$evidence_file" "$expected_hash"
 fi
 
 # Coverage of the release presentation obligations. This verifier establishes only the mechanical

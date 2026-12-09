@@ -22,9 +22,11 @@ verification contract, so `scripts/ci/verify-release-artifact.sh`,
 `scripts/ci/release-evidence.php` in the checkout must be byte-identical to the
 copies in the candidate SHA, and the verifier must run as
 `scripts/ci/verify-release-artifact.sh` in that checkout, not as a copy or a
-link elsewhere. The verifier fails before building any archive when it runs
-from another place, or when any of these files differs or is missing from the
-candidate.
+link elsewhere. The file that Bash actually runs is the one whose bytes are
+compared with the candidate's verifier, so a saved copy with other bytes
+beside the canonical file is refused as well. The verifier fails before
+building any archive when it runs from another place, or when any of these
+files differs or is missing from the candidate.
 
 ```bash
 bash scripts/ci/verify-release-artifact.sh "$release_target" "$candidate_sha" "$evidence_file"
@@ -101,21 +103,25 @@ decide whether it was correctly kept or omitted; the Lead's review (`B`) does.
 When the heading is present anywhere, it must be the first level-2 heading and
 appear once: a copy after the target or between sections is not an omission and
 is rejected.
-The check reads the
-headings a renderer would show: fenced code blocks, HTML comments, and literal
-HTML blocks (a `pre`, `script`, `style`, or `textarea` element up to its closing
+The check reads the CHANGELOG block by block and takes heading text only from
+document-level blocks, so an example is neither counted nor rejected when it is in
+fenced code, an HTML comment (a line that opens with a comment, to the line that
+closes it, so text after the comment marker on those lines is hidden), a literal
+HTML block (a `pre`, `script`, `style`, or `textarea` element up to its closing
 tag, and a block-level element such as `div` or `details` up to the next blank
-line) are skipped, so an example there is neither counted nor rejected, and an
-open HTML block takes priority over a fence marker inside it; an ATX heading may be
-indented by up to three spaces and may end with a closing sequence of hashes
-that follows a space or tab (`## [x] ##`), so `## [x]#` is the text `[x]#`, not
-the exact target; a setext underline
-makes the whole paragraph above it, every line, the heading text; and another release section before the target, a
-dated or duplicated target heading, or a document whose only headings are
-fenced, commented, or inside an HTML block has no valid section. This is
-structural recognition for document-level constructs only, not a Markdown
-renderer: it does not parse headings inside block quotes or lists. The Lead's
-review (`B`) reads the raw file for anything the check cannot place.
+line), a list item, or a block quote. An open HTML block takes priority over a
+fence marker inside it. A heading, list item, or block quote followed by a
+thematic break (`---`) is not a setext heading: only a paragraph is, and its
+whole text, every line, is the heading. An ATX heading may be indented by up to
+three spaces and may end with a closing sequence of hashes that follows a space
+or tab (`## [x] ##`), so `## [x]#` is the text `[x]#`, not the exact target.
+Another release section before the target, a dated or duplicated target heading,
+or a document whose only headings are fenced, commented, quoted, listed, or inside
+an HTML block has no valid section. A raw HTML `<h2>` element is a rendered
+heading that the check cannot read, so uniqueness and position cannot be proven:
+the check does not pass such a CHANGELOG. This is block recognition for the
+constructs a changelog uses, not a Markdown renderer. The Lead's review (`B`)
+reads the raw file for anything the check cannot place.
 
 ### Retained evidence
 
@@ -124,7 +130,10 @@ target, the candidate SHA, the SHA-256 of the Git archive and the Composer
 archive, the mechanical result of each `A` component, and the SHA-256 of every
 file of each archive. Keep the file, or the CI log that printed it, with the
 qualification record, and name its SHA-256 in the Lead's acceptance record.
-Published Artifact Verification consumes the evidence together with that digest
+The file is created exclusively: a path that exists, or appears while the
+verifier runs, is never overwritten, and success is reported only when the
+kept bytes hash to the evidence of that run. Published Artifact Verification
+consumes the evidence together with that digest
 and fails closed on evidence that is malformed, incomplete,
 duplicated, reordered, internally inconsistent, or not the content of the
 qualified SHA. Evidence for another candidate, target, or SHA is never reused.

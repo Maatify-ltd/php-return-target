@@ -92,6 +92,8 @@ case "$command" in
         ;;
     require)
         [[ ! -f "$control/require-fail" ]] || { cat "$control/require-fail" >&2; exit 1; }
+        # A test hook: the source evidence file changes while the verification is running.
+        [[ ! -f "$control/mutate-evidence" ]] || printf 'changed during the run\n' >> "$control/evidence"
         cp "$working_dir/composer.json" "$control/consumer-composer.json"
         installed="$working_dir/vendor/maatify/php-return-target"
         mkdir -p "$working_dir/vendor/composer" "$working_dir/vendor/maatify"
@@ -170,7 +172,7 @@ use_release() {
     git -C "$repo" tag -f "v$version" "$sha" >/dev/null
     dist="{\"type\":\"zip\",\"url\":\"https://api.github.com/repos/Maatify-ltd/php-return-target/zipball/$sha\",\"reference\":\"$sha\"}"
     source="{\"type\":\"git\",\"url\":\"https://github.com/Maatify-ltd/php-return-target.git\",\"reference\":\"$sha\"}"
-    rm -rf "$control/package" "$control/vendor-extra" "$control/env.log" "$control/consumer-composer.json" "$control/root-symlink" "$control/show-fail" "$control/require-fail"
+    rm -rf "$control/package" "$control/vendor-extra" "$control/env.log" "$control/consumer-composer.json" "$control/root-symlink" "$control/show-fail" "$control/require-fail" "$control/mutate-evidence"
     mkdir "$control/package"
     git -C "$repo" archive "$sha" | tar -xf - -C "$control/package"
     printf 'Composer version 2.99.0 fixture\n' > "$control/version"
@@ -520,6 +522,21 @@ expect_failure 'Version range' 'Usage:' '^9.8' "$base_sha"
 # digest, and that both inputs are present and well formed (above).
 use_release "$base_sha"
 expect_pass 'Evidence that is exactly the accepted digest, with the acceptance reference'
+
+# The evidence is read once and every check uses those bytes: a change to the source file during the
+# run neither fails the run nor moves it to other bytes, and the reported digest is the accepted one.
+use_release "$base_sha"
+touch "$control/mutate-evidence"
+mutated_output="$(cd "$scratch" && PATH="$fake:$PATH" bash "$repo/scripts/ci/verify-published-artifact.sh" \
+    "$version" "$base_sha" "$control/evidence" "$(cat "$control/accepted-digest")" "$acceptance" 2>&1)" \
+    || { printf 'Expected PASS when the source evidence changes during the run:\n%s\n' "$mutated_output" >&2; exit 1; }
+[[ "$mutated_output" == *"retained evidence: $control/evidence (sha256 $(cat "$control/accepted-digest"), the snapshot used for every check)"* ]] \
+    || { printf 'The report did not name the accepted digest of the snapshot:\n%s\n' "$mutated_output" >&2; exit 1; }
+[[ "$(php -r 'echo hash_file("sha256", $argv[1]);' "$control/evidence")" != "$(cat "$control/accepted-digest")" ]] \
+    || { printf 'The test hook did not change the source evidence\n' >&2; exit 1; }
+rm "$control/mutate-evidence"
+printf 'Passed: source evidence changed during the run, checked on the accepted snapshot\n'
+use_release "$base_sha"
 
 # Retained evidence is immutable input. Each case changes one fact of an otherwise valid release.
 # Changing the evidence after the Lead accepted its digest fails on the exact-digest check...

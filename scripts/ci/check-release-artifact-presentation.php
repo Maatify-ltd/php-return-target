@@ -6,10 +6,11 @@ declare(strict_types=1);
  * Mechanical (A) facts for this package's release candidates, as described in
  * docs/guides/RELEASE_ARTIFACT_VERIFICATION.md: the exact lines that identify the target, the
  * install command, and the lifecycle marker, each present exactly once, and the real undated target
- * section of the changelog, first among its release sections (directly below `[Unreleased]` when present). Matching is lexical, except that the
- * changelog is read for real headings, so a fenced code example is never mistaken for a heading.
- * The changelog recognition covers document-level constructs only: it does not parse headings
- * inside block quotes or lists. A construct it cannot place does not yield A=PASS.
+ * section of the changelog, first among its release sections (directly below `[Unreleased]` when
+ * present). Matching is lexical, except that the changelog is read block by block for the real
+ * document-level headings, so an example in fenced code, a comment, a literal HTML block, a list, or
+ * a block quote is never mistaken for a heading. A construct it cannot place, such as a raw HTML
+ * heading, does not yield A=PASS.
  * The checks interpret no prose and require no wording: whether a statement such as "unpublished"
  * is true, visible, correctly scoped, or competed with is the Lead's review (B) of the same archives.
  */
@@ -77,25 +78,44 @@ function securityViolation(string $security, string $target): ?string
 }
 
 /**
- * Lists the texts of the level-2 headings that a renderer would show, in order. Fenced code blocks,
- * HTML comments, and literal HTML blocks (CommonMark kinds 1, 6 and 7) are skipped, ATX headings may be indented by up to three spaces and may close
- * with hashes, and a setext underline (`---`) turns the whole preceding paragraph into a heading.
+ * Reads the changelog as blocks, in order, and lists the texts of the document-level level-2
+ * headings that a renderer would show. Each line is first placed in its block context, and only
+ * then is text taken from it:
+ *  - fenced code, HTML comment blocks (a line that opens with a comment, to the line that closes it),
+ *    and literal HTML blocks (CommonMark kinds 1, 6 and 7) are skipped whole;
+ *  - list items and block quotes are containers: their content, including a heading-looking line,
+ *    is not a document-level heading, and a thematic break after them is not a setext underline;
+ *  - an ATX heading of any level, a thematic break, or a list item is not paragraph text, so only
+ *    a paragraph can become a setext heading, with the whole paragraph as its text;
+ *  - a level-2 ATX heading may be indented by up to three spaces and may end with a closing
+ *    sequence of hashes that follows a space or tab.
+ * A raw HTML `h2` element is a rendered release heading that this check cannot read, so uniqueness
+ * and position cannot be proven: it is reported as unprovable, never skipped as a literal block.
+ * This is block recognition for the constructs a changelog uses, not a Markdown renderer.
  *
- * @return list<string>
+ * @return array{headings: list<string>, unprovable: ?string}
  */
-function changelogHeadings(string $changelog): array
+function changelogStructure(string $changelog): array
 {
     $headings = [];
+    $unprovable = null;
     $fence = null;
     $inComment = false;
     $html = null;
-    $previous = '';
+    $paragraph = '';
+    $container = null;
+    $afterBlank = true;
     foreach (preg_split('/\R/', $changelog) ?: [] as $line) {
+        $line = str_replace("\t", '    ', $line);
+        $blank = trim($line) === '';
+        $indent = strlen($line) - strlen(ltrim($line, ' '));
         if (!$inComment) {
-            // An open HTML block takes priority over every other construct: its lines are literal
-            // markup, so a fence marker or a heading-looking line inside it is neither. Kinds 1
-            // (pre, script, style, textarea) end at their closing tag; kinds 6 (block-level tags)
-            // and 7 (a lone complete tag) end at the next blank line.
+            if ($html === 'comment') {
+                if (str_contains($line, '-->')) {
+                    $html = null;
+                }
+                continue;
+            }
             if ($html === 'closing-tag') {
                 if (preg_match('#</(pre|script|style|textarea)>#i', $line) === 1) {
                     $html = null;
@@ -103,15 +123,12 @@ function changelogHeadings(string $changelog): array
                 continue;
             }
             if ($html === 'blank-line') {
-                if (trim($line) === '') {
+                if ($blank) {
                     $html = null;
-                    $previous = '';
+                    $afterBlank = true;
+                } elseif (preg_match('#<h2[\s>/]#i', $line) === 1) {
+                    $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot read';
                 }
-                continue;
-            }
-            if ($fence === null && preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
-                $fence = $match[1];
-                $previous = '';
                 continue;
             }
             if ($fence !== null) {
@@ -121,19 +138,83 @@ function changelogHeadings(string $changelog): array
                 }
                 continue;
             }
+            // Container context: the content of a list item or block quote is not document-level.
+            if ($container !== null) {
+                if ($blank) {
+                    $afterBlank = true;
+                    $paragraph = '';
+                    continue;
+                }
+                if ($container['type'] === 'list' && $indent >= $container['indent']) {
+                    $afterBlank = false;
+                    continue;
+                }
+                if ($container['type'] === 'quote' && preg_match('/^ {0,3}>/', $line) === 1) {
+                    $afterBlank = false;
+                    continue;
+                }
+                if (!$afterBlank && !changelogBlockStart($line)) {
+                    continue; // lazy continuation of the container's paragraph
+                }
+                if ($container['type'] === 'list' && ($marker = changelogListMarker($line)) !== null) {
+                    $container = ['type' => 'list', 'indent' => $marker];
+                    $afterBlank = false;
+                    $paragraph = '';
+                    continue;
+                }
+                $container = null;
+            }
+            $afterBlank = false;
+            if (preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
+                $fence = $match[1];
+                $paragraph = '';
+                continue;
+            }
+            if (preg_match('/^ {0,3}<!--/', $line) === 1) {
+                $html = str_contains(substr($line, strpos($line, '<!--') + 4), '-->') ? null : 'comment';
+                $paragraph = '';
+                continue;
+            }
             if (preg_match('/^ {0,3}<(pre|script|style|textarea)(\s|>|$)/i', $line) === 1) {
                 $html = preg_match('#</(pre|script|style|textarea)>#i', $line) === 1 ? null : 'closing-tag';
-                $previous = '';
+                $paragraph = '';
                 continue;
             }
             if (preg_match(HTML_BLOCK_TAGS, $line) === 1
-                || ($previous === '' && preg_match(HTML_LONE_TAG, $line) === 1)) {
+                || ($paragraph === '' && preg_match(HTML_LONE_TAG, $line) === 1)) {
+                if (preg_match('#<h2[\s>/]#i', $line) === 1) {
+                    $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot read';
+                }
                 $html = 'blank-line';
-                $previous = '';
+                $paragraph = '';
                 continue;
             }
+            if ($paragraph !== '' && preg_match('/^ {0,3}(=+|-+)[ \t]*$/', $line, $match) === 1) {
+                if ($match[1][0] === '-') {
+                    $headings[] = $paragraph;
+                }
+                $paragraph = '';
+                continue;
+            }
+            if (preg_match('/^ {0,3}([-*_])( *\1){2,} *$/', $line) === 1) {
+                $paragraph = '';
+                continue;
+            }
+            if (($marker = changelogListMarker($line)) !== null) {
+                $container = ['type' => 'list', 'indent' => $marker];
+                $paragraph = '';
+                continue;
+            }
+            if (preg_match('/^ {0,3}>/', $line) === 1) {
+                $container = ['type' => 'quote', 'indent' => 0];
+                $paragraph = '';
+                continue;
+            }
+            if ($paragraph === '' && $indent >= 4) {
+                continue; // indented code
+            }
         }
-        // Remove the HTML comment spans, which can open and close across lines.
+        // Remove inline HTML comment spans, which can open and close across lines.
         $visible = '';
         $offset = 0;
         while ($offset < strlen($line)) {
@@ -155,24 +236,46 @@ function changelogHeadings(string $changelog): array
             $inComment = true;
             $offset = $start + 4;
         }
-        if (preg_match('/^ {0,3}##(?!#)(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/', $visible, $match) === 1) {
-            $headings[] = trim($match[1] ?? '');
-            $previous = '';
-        } elseif ($previous !== '' && preg_match('/^ {0,3}-+[ \t]*$/', $visible) === 1) {
-            $headings[] = $previous;
-            $previous = '';
-        } else {
-            // A paragraph keeps all of its lines: a setext underline makes the whole paragraph the
-            // heading, so its text is every line joined by a newline, not the last line alone.
-            if (trim($visible) === '' || ($previous === '' && preg_match('/^ {4}/', $visible) === 1)) {
-                $previous = '';
-            } else {
-                $previous = $previous === '' ? trim($visible) : $previous . "\n" . trim($visible);
+        if (preg_match('#<h2[\s>/]#i', $visible) === 1) {
+            $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot read';
+        }
+        if (preg_match('/^ {0,3}(#{1,6})(?=[ \t]|$)(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/', $visible, $match) === 1) {
+            if (strlen($match[1]) === 2) {
+                $headings[] = trim($match[2] ?? '');
             }
+            $paragraph = '';
+        } elseif (trim($visible) === '') {
+            $paragraph = $inComment ? $paragraph : '';
+        } else {
+            $paragraph = $paragraph === '' ? trim($visible) : $paragraph . "\n" . trim($visible);
         }
     }
 
-    return $headings;
+    return ['headings' => $headings, 'unprovable' => $unprovable];
+}
+
+/**
+ * Whether a line starts a block that cannot continue a paragraph lazily.
+ */
+function changelogBlockStart(string $line): bool
+{
+    return preg_match('/^ {0,3}(#{1,6}(?=[ \t]|$)|`{3,}|~{3,}|>|<!--|([-*_])( *\2){2,} *$)/', $line) === 1
+        || changelogListMarker($line) !== null
+        || preg_match(HTML_BLOCK_TAGS, $line) === 1;
+}
+
+/**
+ * The content column of a list item that starts on the line, or null when it starts none.
+ */
+function changelogListMarker(string $line): ?int
+{
+    if (preg_match('/^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/', $line, $match) !== 1
+        || preg_match('/^ {0,3}([-*_])( *\1){2,} *$/', $line) === 1) {
+        return null;
+    }
+    $spaces = strlen($match[3]);
+
+    return strlen($match[1]) + strlen($match[2]) + ($spaces >= 1 && $spaces <= 4 ? $spaces : 1);
 }
 
 /**
@@ -180,7 +283,11 @@ function changelogHeadings(string $changelog): array
  */
 function changelogViolation(string $changelog, string $target): ?string
 {
-    $headings = changelogHeadings($changelog);
+    $structure = changelogStructure($changelog);
+    if ($structure['unprovable'] !== null) {
+        return 'the structure cannot be proven: ' . $structure['unprovable'];
+    }
+    $headings = $structure['headings'];
     // Library Presentation 15: [Unreleased] is required only when unallocated changes are represented
     // and may be omitted, or kept empty, otherwise. Whether it is correctly kept or omitted is the
     // Lead's review (B). Structurally, the target is the first release section: first, or directly

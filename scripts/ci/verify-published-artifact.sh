@@ -74,13 +74,24 @@ repo="$(git -C "$script_dir" rev-parse --show-toplevel)" || fail undetermined "$
 [[ -n "${acceptance//[[:space:]]/}" ]] \
     || fail evidence 'the reference to the Lead acceptance record is empty'
 
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/consumer" "$work/home"
+
+# The evidence is read once. Its bytes are copied into the isolated work directory and every later
+# step uses that copy, so the digest that is checked against the Lead's accepted digest is the digest
+# of the bytes that are validated, matched to the Git archive, and compared with the installation. A
+# change to the source path during the run cannot move the run to other bytes.
+snapshot="$work/retained-evidence"
+cp -- "$evidence_file" "$snapshot" || fail evidence "the retained evidence $evidence_file could not be read"
+
 # The evidence file must be exactly the evidence the Lead accepted, and it must be well formed and
 # name this exact package, version, and SHA. Both are checked before anything is attributed to the
 # channel. The acceptance itself is recorded by the Lead and is not read here.
-evidence_digest="$(php -r 'echo hash_file("sha256", $argv[1]);' "$evidence_file")"
+evidence_digest="$(php -r 'echo hash_file("sha256", $argv[1]);' "$snapshot")"
 [[ "$evidence_digest" == "$accepted_digest" ]] \
     || fail evidence "the retained evidence file has sha256 $evidence_digest, not the accepted digest $accepted_digest"
-if ! evidence_output="$(php "$script_dir/release-evidence.php" validate "$evidence_file" "$package" "$version" "$sha" 2>&1)"; then
+if ! evidence_output="$(php "$script_dir/release-evidence.php" validate "$snapshot" "$package" "$version" "$sha" 2>&1)"; then
     fail evidence "${evidence_output#\[release-evidence\] }"
 fi
 
@@ -89,10 +100,6 @@ fi
 tag_sha="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/v$version^{commit}")" \
     || fail undetermined "tag v$version is missing from this checkout"
 [[ "$tag_sha" == "$sha" ]] || fail undetermined "tag v$version is $tag_sha, not the qualified SHA $sha"
-
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-mkdir "$work/consumer" "$work/home"
 
 # Every tool runs from an empty environment with an isolated home, so inherited variables such as
 # COMPOSER, COMPOSER_VENDOR_DIR, COMPOSER_AUTH, proxy settings, or Git configuration cannot change
@@ -122,7 +129,7 @@ qualified="$work/qualified"
 mkdir "$work/qualified-archive"
 isolated git -C "$qualified" archive "$sha" | tar -xf - -C "$work/qualified-archive" \
     || fail undetermined "could not archive the qualified SHA $sha"
-php "$script_dir/release-evidence.php" matches-git "$evidence_file" "$work/qualified-archive" \
+php "$script_dir/release-evidence.php" matches-git "$snapshot" "$work/qualified-archive" \
     || fail evidence "the retained Git archive evidence does not correspond to the content of the qualified SHA $sha"
 printf '[published-artifact] the retained Git archive evidence corresponds to the content of %s\n' "$sha"
 
@@ -147,8 +154,8 @@ composer_isolated() {
 }
 
 printf '[published-artifact] package %s, version %s, qualified SHA %s\n' "$package" "$version" "$sha"
-printf '[published-artifact] retained evidence: %s (sha256 %s)\n' "$evidence_file" \
-    "$(php -r 'echo hash_file("sha256", $argv[1]);' "$evidence_file")"
+printf '[published-artifact] retained evidence: %s (sha256 %s, the snapshot used for every check)\n' "$evidence_file" \
+    "$(php -r 'echo hash_file("sha256", $argv[1]);' "$snapshot")"
 printf '[published-artifact] accepted evidence digest: %s; Lead acceptance reference: %s\n' "$accepted_digest" "$acceptance"
 composer_version="$(composer_isolated --version 2>/dev/null | grep -m1 '^Composer version' || true)"
 [[ -n "$composer_version" ]] || fail undetermined 'could not record the Composer version'
@@ -215,7 +222,7 @@ done < <(isolated git -C "$qualified" ls-tree -r --name-only "$sha" -- src)
 # Every installed file, no more and no less, must match its hash in the qualified Composer archive
 # retained by Release Artifact Verification. A symbolic link or special file matches nothing.
 set +e
-compare_output="$(php "$script_dir/release-evidence.php" compare "$evidence_file" "$package" "$version" "$sha" "$installed" 2>&1)"
+compare_output="$(php "$script_dir/release-evidence.php" compare "$snapshot" "$package" "$version" "$sha" "$installed" 2>&1)"
 compare_status=$?
 set -e
 case "$compare_status" in

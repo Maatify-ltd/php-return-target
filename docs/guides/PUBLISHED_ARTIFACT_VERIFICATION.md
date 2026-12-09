@@ -33,9 +33,12 @@ The Lead's acceptance is a judgment recorded in the ordinary work record
 (CI Workflow Standard §2.6). PAV does not read, parse, or judge it, and it cannot
 prove that the acceptance exists: a string given on the command line is not
 independent evidence. The two values taken from the record are the digest of the
-accepted evidence and a reference to the record. The command checks that the
-evidence file is exactly that digest, is well formed, and names this package,
-version, and SHA; an empty reference or a malformed digest is refused.
+accepted evidence and a reference to the record. The command reads the evidence file once into its isolated work directory and
+uses that snapshot for every check, so the bytes whose digest equals the accepted
+digest are the bytes that are validated, matched to the Git archive, and compared
+with the installation; a change to the source path during the run does not move
+the run to other bytes. It checks that the snapshot is exactly that digest, is
+well formed, and names this package, version, and SHA; an empty reference or a malformed digest is refused.
 
 The command's `PASS` is therefore a mechanical result. Published Artifact
 Verification as a whole is PASS only when the Lead's existing acceptance of that

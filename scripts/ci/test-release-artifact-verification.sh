@@ -146,6 +146,14 @@ printf '\n# A different local verifier\n' >> "$candidate/$verifier"
 expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
     "${candidate_check[@]}" "$candidate_sha"
 git -C "$candidate" checkout -q -- "$verifier"
+# A saved copy beside the canonical verifier, with different bytes, is the file Bash actually runs: the
+# canonical file is unchanged and passes its own check, so the running file must be checked as well.
+cp "$candidate/$verifier" "$candidate/scripts/ci/verify-saved-copy.sh"
+printf '\n# A saved copy with other bytes\n' >> "$candidate/scripts/ci/verify-saved-copy.sh"
+expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
+    bash "$candidate/scripts/ci/verify-saved-copy.sh" "$target" "$candidate_sha"
+rm "$candidate/scripts/ci/verify-saved-copy.sh"
+printf 'Rejected: a saved copy of the verifier with other bytes beside the canonical file\n'
 # A byte-identical copy of the verifier elsewhere in the checkout, next to a permissive checker, would
 # pass the byte checks while running the other checker, so it must be refused as well.
 mkdir -p "$candidate/tools"
@@ -594,6 +602,27 @@ expect_rejection 'already exists' "${candidate_check[@]}" "$candidate_sha" "$exi
 [[ "$(cat "$existing")" == 'previous result' ]] || { printf 'An existing evidence file was changed\n' >&2; exit 1; }
 printf 'Checked: an existing evidence file is refused and left unchanged\n'
 
+# A file that appears at the destination while the verification runs is never overwritten, and its
+# creation is not reported as written evidence: the destination is created exclusively.
+race_bin="$scratch/race-bin"
+mkdir -p "$race_bin"
+real_php="$(command -v php)"
+cat > "$race_bin/php" <<RACE
+#!/usr/bin/env bash
+if [[ "\${2:-}" == validate && ! -e "$scratch/raced-evidence" ]]; then
+    printf 'created by another process\\n' > "$scratch/raced-evidence"
+fi
+exec "$real_php" "\$@"
+RACE
+chmod +x "$race_bin/php"
+raced_output="$(PATH="$race_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" "$scratch/raced-evidence" 2>&1)" \
+    && { printf 'Expected a refusal when the destination appears during the run:\n%s\n' "$raced_output" >&2; exit 1; }
+[[ "$raced_output" == *'could not be created without overwriting'* && "$raced_output" != *'evidence file written'* ]] \
+    || { printf 'Unexpected result for the destination that appeared:\n%s\n' "$raced_output" >&2; exit 1; }
+[[ "$(cat "$scratch/raced-evidence")" == 'created by another process' ]] \
+    || { printf 'A file that appeared during the run was overwritten\n' >&2; exit 1; }
+printf 'Checked: a destination that appears during the run is not overwritten and not reported as written\n'
+
 # The retained evidence is complete: the mechanical results and well-formed, consistent hashes.
 fresh="$scratch/fresh-evidence"
 "${candidate_check[@]}" "$candidate_sha" "$fresh" > /dev/null
@@ -638,6 +667,18 @@ changelog_case 'Unreleased after the target and an older section' reject "## [$t
 changelog_case 'Unreleased after the target, older section, last' reject "## [$target]\n\n## [1.0.0-rc.3] - 2026-01-01\n\n## [Unreleased]\n"
 changelog_case 'Unreleased repeated after the target' reject "## [Unreleased]\n\n## [$target]\n\n## [Unreleased]\n\n## [1.0.0-rc.3] - 2026-01-01\n"
 changelog_case 'Unreleased in its place with an older section after the target' accept "## [Unreleased]\n\n## [$target]\n\n## [1.0.0-rc.3] - 2026-01-01\n"
+changelog_case 'a heading then a thematic break leaves the real sections' accept "# Changelog\n---\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a list then a thematic break leaves the real sections' accept "- item\n---\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a block quote then a thematic break leaves the real sections' accept "> note\n---\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'an example inside a list item before the real sections' accept "- Example:\n\n  ## [Unreleased]\n\n  ## [$target]\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a setext level-1 title before the sections' accept "Title\n=====\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'an inline comment after the target heading' accept "## [Unreleased]\n\n## [$target] <!-- note -->\n"
+changelog_case 'a line that opens with a comment hides the heading text after it' reject "Intro\n\n<!-- c --> ## [$target]\n"
+changelog_case 'a closing comment line hides the heading text after it' reject "Intro\n\n<!--\nx\n--> ## [$target]\n"
+changelog_case 'headings only inside a list item' reject "- ## [Unreleased]\n  ## [$target]\n"
+changelog_case 'headings only inside a block quote' reject "> ## [Unreleased]\n>\n> ## [$target]\n"
+changelog_case 'a raw HTML h2 duplicate of the target is not provable' reject "## [Unreleased]\n\n## [$target]\n\n<h2>[$target]</h2>\n"
+changelog_case 'an inline raw HTML h2 is not provable' reject "## [Unreleased]\n\n## [$target]\n\ntext <h2>[$target]</h2>\n"
 changelog_case 'a hash glued to the target heading is not the exact target' reject "## [Unreleased]\n\n## [$target]#\n"
 changelog_case 'legal closing hashes keep the exact target' accept "## [Unreleased]\n\n## [$target] ##\n"
 changelog_case 'a literal fence inside a pre block hides nothing after it' accept "<pre>\n\`\`\`\n</pre>\n\n## [Unreleased]\n\n## [$target]\n"
