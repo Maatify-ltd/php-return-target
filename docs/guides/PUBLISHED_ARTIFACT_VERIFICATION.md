@@ -11,39 +11,41 @@ a supported PHP version, Composer, Git, and tar. The script uses the checkout
 it belongs to, from any working directory, and the checkout must be owned by
 the current user, because the isolated clone reads no `safe.directory`
 setting. Pass the exact published version, the full qualified SHA, the retained
-RAV evidence file, and a file holding the text of the Lead's existing recorded
-acceptance (for example the saved text of the GitHub comment that records it).
+RAV evidence file, the SHA-256 of the evidence that the Lead accepted, and a
+reference to the Lead's existing acceptance record (for example the URL of the
+GitHub comment that records it).
 
 ```bash
 bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha" \
-    "$rav_evidence_file" "$lead_acceptance_record_file"
+    "$rav_evidence_file" "$accepted_evidence_sha256" "$acceptance_reference"
 ```
 
-## Input: retained RAV evidence
+## Input: retained RAV evidence and the recorded acceptance
 
 RAV writes the evidence when it is given a third argument (see
 [Release Artifact Verification](RELEASE_ARTIFACT_VERIFICATION.md)). It records
 the package, the exact target, the qualified SHA, the SHA-256 of the Git and
 Composer archives, the mechanical result of each component, and the SHA-256 of
 every file of each archive. Keep that file with the qualification record on
-GitHub, together with the Lead's acceptance. PAV needs both.
+GitHub, together with the Lead's acceptance of it.
 
-PAV consumes the acceptance record; it does not judge it, derive a verdict,
-identify its author, or create a record. The text is the Lead's recorded result
-as written in the work record: one `Release Artifact Verification: PASS` line
-that names the package, the exact version, the qualified SHA, and the SHA-256 of
-this exact evidence file, and one line per release presentation obligation with
-its recorded components (`RP-MANIFEST A=PASS`, `RP-INSTALL A=PASS B=PASS`,
-`RP-NO-FALSE-PUB B=PASS`, and so on, as the verifier prints them). A missing,
-duplicated, A-only, pending, or failing result, any failure or pending statement
-about Release Artifact Verification, and a PASS that does not name this candidate
-and evidence on its own line are not accepted. Evidence that is missing,
-malformed, incomplete, duplicated, reordered, or inconsistent, evidence for
-another package, target, or SHA, an acceptance that is missing, empty, failing,
-or not bound to this exact evidence, and Git archive evidence that is not the
-content of the qualified SHA are all NOT PASS (`evidence`). The verification
-never substitutes evidence of another release or an archive it generates by
-itself.
+The Lead's acceptance is a judgment recorded in the ordinary work record
+(CI Workflow Standard §2.6). PAV does not read, parse, or judge it, and it cannot
+prove that the acceptance exists: a string given on the command line is not
+independent evidence. The two values taken from the record are the digest of the
+accepted evidence and a reference to the record. The command checks that the
+evidence file is exactly that digest, is well formed, and names this package,
+version, and SHA; an empty reference or a malformed digest is refused.
+
+The command's `PASS` is therefore a mechanical result. Published Artifact
+Verification as a whole is PASS only when the Lead's existing acceptance of that
+evidence digest is recorded with the result; a missing or conflicting acceptance
+there means NOT PASS. Evidence that is missing, malformed, incomplete,
+duplicated, reordered, or inconsistent, evidence for another package, target, or
+SHA, a file that is not the accepted digest, and Git archive evidence that is
+not the content of the qualified SHA are all NOT PASS (`evidence`). The
+verification never substitutes evidence of another release or an archive it
+generates by itself.
 
 ## What the command proves
 
@@ -71,7 +73,7 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   repository, and sets `preferred-install` to `dist`.
 - **Recorded inputs.** The output records the Composer version, the effective
   `preferred-install`, `vendor-dir`, and repository, the hash of the retained
-  evidence file, and the acceptance record. The command does not attribute a
+  evidence file, the accepted digest, and the acceptance reference. The command does not attribute a
   failure to the channel when it cannot record the Composer version or read the
   controlled configuration: the cause stays `undetermined`.
 - **Channel and mode.** The channel metadata for the exact version must expose
@@ -103,12 +105,12 @@ environment.
 ## Result and causes
 
 The command ends with `PASS`, or with `NOT PASS (<cause>)`. A cause is stated
-only when the evidence for it was checked first; the order is the evidence, the
-acceptance record, the content of the qualified SHA, and only then the channel.
+only when the evidence for it was checked first; the order is the evidence and the
+accepted digest, the content of the qualified SHA, and only then the channel.
 
-- `evidence`: the retained RAV input or the acceptance record is missing,
-  malformed, incomplete, inconsistent, for another target, not bound to this
-  exact evidence, or the Git archive evidence is not the content of the
+- `evidence`: the retained RAV input is missing, malformed, incomplete,
+  inconsistent, for another target, or not the digest the Lead accepted, the
+  acceptance inputs are missing or malformed, or the Git archive evidence is not the content of the
   qualified SHA. An altered hash is a fault of the evidence, never proof that
   published content changed.
 - `channel`: the evidence is valid and the qualified content is intact at its
@@ -118,8 +120,12 @@ acceptance record, the content of the qualified SHA, and only then the channel.
   is empty), metadata that does not identify the qualified dist installation
   (including one that names another reference), or installed bytes that differ
   from the retained Composer archive hashes. Composer failing to read or install
-  the version is a channel fault only when the channel reports it as not found or
-  not downloadable. Correct the channel and run PAV again, without a new release.
+  the version is a channel fault only on definitive channel evidence in its
+  output: the exact package and version reported as not found, or an HTTP error
+  status for a request to the pinned repository or to this package's own dist
+  URL. Generic wording such as "Could not find" or "curl error" is not
+  evidence, because a missing local executable or a local DNS failure produces
+  it too. Correct the channel and run PAV again, without a new release.
 - `undetermined`: the cause cannot be established here. Examples are a tag that
   is missing or different in this checkout (a local reference that cannot show a
   published fault), a solver, platform, or other local failure, a Composer failure
@@ -128,8 +134,10 @@ acceptance record, the content of the qualified SHA, and only then the channel.
   unpublished and never moves a tag.
 
 This command never states that the published immutable content is faulty:
-channel metadata and a local tag cannot show that, and such a conclusion belongs
-to the Publication State procedure and its own evidence.
+channel metadata and a local tag cannot show that, and availability is not
+integrity. A published immutable content fault, if established independently
+with its own evidence, requires a new exact release under CI Workflow Standard
+§§2.6 and 2.7; it is not attributed to Publication State alone.
 
 The command prints the evidence to keep: package, version, installation mode,
 install path, `dist` and `source` type, URL, and reference, the Composer version,
@@ -137,8 +145,8 @@ and the number of matching files.
 
 PAV does not repeat the semantic review. The Consumer Verification Harness
 checks runtime behavior separately, and a passing Harness does not make PAV
-pass. The recorded Lead acceptance covers the meaning of the release-facing
-documents.
+pass. The Lead reads the complete raw release-facing files of both archives, not
+only README, SECURITY, and CHANGELOG, and records that acceptance.
 
 Run the deterministic regressions for this command locally with
 `bash scripts/ci/test-published-artifact-verification.sh`. Quality runs the

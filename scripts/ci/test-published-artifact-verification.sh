@@ -21,7 +21,7 @@ package=maatify/php-return-target
 repo="$scratch/repo"
 fake="$scratch/fake-bin"
 control="$scratch/control"
-acceptance="$control/acceptance.txt"
+acceptance="https://example.invalid/fixture/lead-acceptance#recorded-acceptance"
 
 git init -q "$repo"
 mkdir -p "$repo/scripts/ci" "$repo/docs/guides" "$repo/examples" "$repo/src"
@@ -155,18 +155,12 @@ make_evidence() {
     bind_acceptance "$sha" "$target"
 }
 
-# Writes the existing Lead acceptance record the way a Lead record names its subject: the package,
-# the exact target and SHA, the exact retained evidence file by its SHA-256, and a Release Artifact
-# Verification PASS. Tests that alter the evidence call it again to reach the structural checks.
+# Records the digest of the current evidence file as the digest that the Lead accepted, as the digest
+# in the Lead's acceptance record would be. Tests that alter the evidence afterwards keep the recorded
+# digest, so the alteration is a fault of the evidence; tests that need the structural checks call it
+# again to accept the altered file.
 bind_acceptance() {
-    local sha=${1:-$base_sha} target=${2:-$version} hash
-    hash="$(php -r 'echo hash_file("sha256", $argv[1]);' "$control/evidence")"
-    {
-        printf 'Release Artifact Verification: PASS - %s %s at %s, evidence sha256 %s\n' "$package" "$target" "$sha" "$hash"
-        for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT; do printf '%s A=PASS\n' "$obligation"; done
-        for obligation in RP-ID-TARGET RP-INSTALL RP-SEC-LIFECYCLE; do printf '%s A=PASS B=PASS\n' "$obligation"; done
-        for obligation in RP-NO-FALSE-PUB RP-TIME-SCOPE RP-CL-SEMANTIC; do printf '%s B=PASS\n' "$obligation"; done
-    } > "$control/acceptance.txt"
+    php -r 'echo hash_file("sha256", $argv[1]);' "$control/evidence" > "$control/accepted-digest"
 }
 
 # Writes a valid channel and dist installation of $1, tagged as the version; each case then
@@ -201,10 +195,11 @@ release_with() {
     git -C "$repo" rev-parse HEAD
 }
 
-# A call with only the version and the SHA receives the retained evidence and the acceptance reference.
+# A call with only the version and the SHA receives the retained evidence, the digest the Lead
+# accepted, and the reference to the acceptance record.
 verify() {
     local arguments=("$@")
-    [[ $# -ne 2 ]] || arguments+=("$control/evidence" "$acceptance")
+    [[ $# -ne 2 ]] || arguments+=("$control/evidence" "$(cat "$control/accepted-digest")" "$acceptance")
     (cd "$scratch" && PATH="$fake:$PATH" bash "$repo/scripts/ci/verify-published-artifact.sh" "${arguments[@]}")
 }
 
@@ -214,11 +209,12 @@ expect_pass() {
         printf 'Expected PASS for %s:\n%s\n' "$description" "$output" >&2
         exit 1
     }
-    [[ "$output" == *"[published-artifact] PASS: $package $version installed from dist at $base_sha"* \
+    [[ "$output" == *"[published-artifact] PASS (mechanical): $package $version installed from dist at $base_sha"* \
         && "$output" == *'[published-artifact] Composer version 2.99.0 fixture'* \
-        && "$output" == *"Lead acceptance record: $acceptance"* \
+        && "$output" == *"Lead acceptance reference: $acceptance"* \
+        && "$output" == *"mechanical result only"* \
         && "$output" == *"installed files match the qualified Composer archive of $base_sha"* ]] || {
-        printf 'Missing PASS, Composer version, acceptance record, or evidence line for %s:\n%s\n' "$description" "$output" >&2
+        printf 'Missing PASS, Composer version, acceptance reference, mechanical-result statement, or evidence line for %s:\n%s\n' "$description" "$output" >&2
         exit 1
     }
     printf 'Passed: %s\n' "$description"
@@ -430,7 +426,7 @@ git clone -q --depth 1 --branch "v$version" "file://$repo" "$scratch/shallow" 2>
 [[ "$(git -C "$scratch/shallow" rev-parse --is-shallow-repository)" == true ]] \
     || { printf 'The shallow fixture is not shallow\n' >&2; exit 1; }
 output="$(cd "$scratch" && PATH="$fake:$PATH" bash "$scratch/shallow/scripts/ci/verify-published-artifact.sh" \
-    "$version" "$replacement" "$control/evidence" "$acceptance" 2>&1)" || { printf 'Expected PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
+    "$version" "$replacement" "$control/evidence" "$(cat "$control/accepted-digest")" "$acceptance" 2>&1)" || { printf 'Expected PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
 [[ "$output" == *"[published-artifact] PASS"* ]] || { printf 'Missing PASS from a shallow checkout:\n%s\n' "$output" >&2; exit 1; }
 printf 'Passed: Shallow calling checkout\n'
 
@@ -445,15 +441,15 @@ expect_failure 'Symbolic link in place of a file' 'installed content differs fro
 # 1.0.0-rc.3, is NOT PASS here: the historical verifier and its recorded result are separate.
 use_release "$base_sha"
 expect_failure 'No retained evidence file' 'NOT PASS (evidence): the retained Release Artifact Verification evidence' \
-    "$version" "$base_sha" "$scratch/no-such-evidence" "$acceptance"
-expect_failure 'Missing Lead acceptance record' 'NOT PASS (evidence): the Lead acceptance record' \
-    "$version" "$base_sha" "$control/evidence" "$scratch/no-such-acceptance"
-: > "$scratch/empty-acceptance"
-expect_failure 'Empty Lead acceptance record' 'NOT PASS (evidence): the Lead acceptance record' \
-    "$version" "$base_sha" "$control/evidence" "$scratch/empty-acceptance"
-printf '   \n' > "$scratch/blank-acceptance"
-expect_failure 'Blank Lead acceptance record' 'NOT PASS (evidence): the Lead acceptance record' \
-    "$version" "$base_sha" "$control/evidence" "$scratch/blank-acceptance"
+    "$version" "$base_sha" "$scratch/no-such-evidence" "$(cat "$control/accepted-digest")" "$acceptance"
+expect_failure 'Empty acceptance reference' 'NOT PASS (evidence): the reference to the Lead acceptance record is empty' \
+    "$version" "$base_sha" "$control/evidence" "$(cat "$control/accepted-digest")" '  '
+expect_failure 'Evidence that is not the accepted digest' 'NOT PASS (evidence): the retained evidence file has sha256' \
+    "$version" "$base_sha" "$control/evidence" 4444444444444444444444444444444444444444444444444444444444444444 "$acceptance"
+expect_failure 'Malformed accepted digest' 'Usage:' "$version" "$base_sha" "$control/evidence" not-a-digest "$acceptance"
+expect_failure 'Accepted digest of another length' 'Usage:' "$version" "$base_sha" "$control/evidence" "$(head -c 40 "$control/accepted-digest")" "$acceptance"
+expect_failure 'Missing acceptance inputs' 'Usage:' "$version" "$base_sha" "$control/evidence"
+expect_failure 'Only the digest and no acceptance reference' 'Usage:' "$version" "$base_sha" "$control/evidence" "$(cat "$control/accepted-digest")"
 
 # Local overrides in the caller's checkout must not shape the reference. With an export-ignore rule
 # in .git/info/attributes or in a core.attributesFile, a dist that lacks the file must still fail,
@@ -511,55 +507,28 @@ printf 'Checked: every isolated git init uses an empty template\n'
 use_release "$base_sha"
 make_evidence "$replacement"
 expect_failure 'Tag differs from the qualified SHA' "NOT PASS (undetermined): tag v$version is $base_sha, not the qualified SHA" \
-    "$version" "$replacement" "$control/evidence" "$acceptance"
+    "$version" "$replacement" "$control/evidence" "$(cat "$control/accepted-digest")" "$acceptance"
 make_evidence "$base_sha" 9.8.7-rc.2
-expect_failure 'Missing tag' 'NOT PASS (undetermined): tag v9.8.7-rc.2 is missing' 9.8.7-rc.2 "$base_sha" "$control/evidence" "$acceptance"
+expect_failure 'Missing tag' 'NOT PASS (undetermined): tag v9.8.7-rc.2 is missing' 9.8.7-rc.2 "$base_sha" "$control/evidence" "$(cat "$control/accepted-digest")" "$acceptance"
 use_release "$base_sha"
 expect_failure 'Abbreviated SHA' 'Usage:' "$version" "${base_sha:0:12}"
 expect_failure 'Version range' 'Usage:' '^9.8' "$base_sha"
 
-# The Lead acceptance record is consumed as the Lead's recorded result, not found by keywords: every
-# obligation needs its stated A and B components, and one overall PASS names this exact candidate and
-# evidence on its own line. A-only, pending, failing, duplicated, missing, or mixed results fail.
+# The tool consumes two values taken from the Lead's existing acceptance record: the digest of the
+# accepted evidence and a reference to the record. It never reads or parses the record, so no wording
+# or layout of the human judgment is tested: only that the evidence file is exactly the accepted
+# digest, and that both inputs are present and well formed (above).
 use_release "$base_sha"
-evidence_hash="$(php -r 'echo hash_file("sha256", $argv[1]);' "$control/evidence")"
-accept_case() {
-    local description=$1 expected=$2 expression=$3
-    bind_acceptance "$base_sha"
-    perl -0pi -e "$expression" "$control/acceptance.txt"
-    cmp -s "$control/acceptance.txt" "$scratch/unchanged-acceptance" && { printf 'The acceptance case %s changed nothing\n' "$description" >&2; exit 1; }
-    expect_failure "$description" "NOT PASS (evidence): $expected" "$version" "$base_sha"
-}
-bind_acceptance "$base_sha"
-cp "$control/acceptance.txt" "$scratch/unchanged-acceptance"
-accept_case 'Acceptance record that is A-only for a B obligation' 'the Lead acceptance record does not state RP-INSTALL B=PASS' 's/^(RP-INSTALL A=PASS) B=PASS$/$1/m'
-accept_case 'Acceptance record with B pending' 'the Lead acceptance record states a failing, pending, or unresolved' 's/^(RP-INSTALL A=PASS) B=PASS$/$1 B=LEAD-REVIEW-REQUIRED/m'
-accept_case 'Acceptance record with a failing B' 'the Lead acceptance record states a failing, pending, or unresolved' 's/^(RP-CL-SEMANTIC) B=PASS$/$1 B=FAIL/m'
-accept_case 'Acceptance record with a lowercase failure' 'the Lead acceptance record states a failing, pending, or unresolved' 's/^(RP-TIME-SCOPE B=PASS)$/$1\nRP-TIME-SCOPE review is pending/m'
-accept_case 'Acceptance record that says RAV is not PASS' 'the Lead acceptance record states a failing, pending, or unresolved' 's/\z/RAV is not PASS until the Lead reviews the release.\n/'
-accept_case 'Acceptance record with mechanical PASS and B pending in prose' 'the Lead acceptance record states a failing, pending, or unresolved' 's/\z/RAV mechanical A=PASS; B review pending.\n/'
-accept_case 'Acceptance record without an obligation' 'the Lead acceptance record states no result for RP-FILES' 's/^RP-FILES A=PASS\n//m'
-accept_case 'Acceptance record with a duplicated obligation' 'the Lead acceptance record states RP-DIST more than once' 's/^(RP-DIST A=PASS\n)/$1$1/m'
-accept_case 'Acceptance record with an unknown obligation' 'the Lead acceptance record names the unknown obligation RP-EXTRA' 's/\z/RP-EXTRA A=PASS\n/'
-accept_case 'Acceptance record without the overall PASS' 'the Lead acceptance record does not name the package' 's/^Release Artifact Verification: PASS.*\n//m'
-accept_case 'Acceptance record with PASS for another candidate and this one only in pending context' 'the Lead acceptance record states a Release Artifact Verification PASS that does not name' "s#^Release Artifact Verification: PASS.*\$#Release Artifact Verification: PASS - $package 9.8.7-rc.0 at 3333333333333333333333333333333333333333\nThis candidate $version at $base_sha with evidence sha256 $evidence_hash is pending.#m"
-accept_case 'Acceptance record whose overall PASS does not name this evidence on its line' 'the Lead acceptance record states a Release Artifact Verification PASS that does not name' "s/, evidence sha256 [0-9a-f]{64}\n/\nEvidence sha256 $evidence_hash\n/m"
-accept_case 'Acceptance record for another target' "the Lead acceptance record does not name the target $version" "s/$version/9.8.7-rc.0/g"
-accept_case 'Acceptance record for a target that only extends this one' "the Lead acceptance record does not name the target $version" "s/ $version / $version.1 /"
-accept_case 'Acceptance record for another SHA' "the Lead acceptance record does not name the SHA $base_sha" "s/$base_sha/3333333333333333333333333333333333333333/g"
-accept_case 'Acceptance record for another package' "the Lead acceptance record does not name the package $package" 's/maatify\/php-return-target/maatify\/another-package/g'
-accept_case 'Acceptance record for other evidence' 'the Lead acceptance record does not name the retained evidence SHA-256' "s/$evidence_hash/4444444444444444444444444444444444444444444444444444444444444444/g"
-bind_acceptance "$base_sha"
-expect_pass 'Acceptance record with every obligation result and one overall PASS for this evidence'
+expect_pass 'Evidence that is exactly the accepted digest, with the acceptance reference'
 
 # Retained evidence is immutable input. Each case changes one fact of an otherwise valid release.
-# Changing the evidence without a new acceptance fails on the exact-evidence binding...
+# Changing the evidence after the Lead accepted its digest fails on the exact-digest check...
 use_release "$base_sha"
 sed -i.bak '/^\[composer-archive-files\]$/,$ s/^[0-9a-f]\{64\}  README.md$/0000000000000000000000000000000000000000000000000000000000000000  README.md/' "$control/evidence"
-expect_failure 'Evidence altered after its acceptance' 'NOT PASS (evidence): the Lead acceptance record does not name the retained evidence SHA-256' \
+expect_failure 'Evidence altered after its acceptance' 'NOT PASS (evidence): the retained evidence file has sha256' \
     "$version" "$base_sha"
 
-# ...so each of the following cases re-binds the acceptance to the altered evidence and reaches the
+# ...so each of the following cases accepts the altered file's digest and reaches the
 # structural checks of the evidence itself.
 evidence_case() {
     local description=$1 expected=$2
@@ -701,12 +670,20 @@ printf 'Could not find package maatify/php-return-target with version 9.8.7-rc.1
 expect_failure 'Channel reports the version as not found' 'NOT PASS (channel): Composer could not read the metadata' "$version" "$base_sha"
 rm "$control/show-fail"
 use_release "$base_sha"
-printf 'The "https://api.github.com/zipball/x" file could not be downloaded (HTTP/2 404)\n' > "$control/require-fail"
+printf 'The "https://api.github.com/repos/Maatify-ltd/php-return-target/zipball/%s" file could not be downloaded (HTTP/2 404)\n' "$base_sha" > "$control/require-fail"
 expect_failure 'Channel reports the dist as not downloadable' 'NOT PASS (channel): Composer could not install' "$version" "$base_sha"
 rm "$control/require-fail"
 use_release "$base_sha"
 printf 'Your requirements could not be resolved to an installable set of packages. php 8.2.0 does not satisfy ^8.4\n' > "$control/require-fail"
 expect_failure 'A solver or platform failure is undetermined' 'NOT PASS (undetermined): Composer could not install' "$version" "$base_sha"
+rm "$control/require-fail"
+use_release "$base_sha"
+printf 'Could not find the composer executable. curl error 6 while downloading: Could not resolve host\n' > "$control/show-fail"
+expect_failure 'Generic not-found or DNS wording is not channel evidence' 'NOT PASS (undetermined): Composer could not read the metadata' "$version" "$base_sha"
+rm "$control/show-fail"
+use_release "$base_sha"
+printf 'The "https://example.invalid/other" file could not be downloaded (HTTP/2 404)\n' > "$control/require-fail"
+expect_failure 'An HTTP error for an unrelated URL is not channel evidence' 'NOT PASS (undetermined): Composer could not install' "$version" "$base_sha"
 rm "$control/require-fail"
 use_release "$base_sha"
 printf 'unexpected local failure\n' > "$control/show-fail"
@@ -733,8 +710,8 @@ printf 'other\n' > "$control/preferred-install"
 expect_failure 'Uncontrolled install preference is undetermined' 'NOT PASS (undetermined): the isolated Composer root does not use the controlled configuration' \
     "$version" "$base_sha"
 
-# The evidence that the release artifact verifier itself writes, and an acceptance record bound to it,
-# are what the verification consumes.
+# The evidence that the release artifact verifier itself writes, accepted by its digest, is what the
+# verification consumes.
 use_release "$base_sha"
 git -C "$repo" checkout -q --detach "$base_sha"
 rm -f "$control/evidence"

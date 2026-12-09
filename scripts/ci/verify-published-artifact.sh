@@ -3,22 +3,27 @@
 # Installs the exact published version into a fresh, isolated Composer root and proves that
 # Composer installed the dist artifact for the qualified tag, and that every installed file matches
 # the hash retained in the qualified Release Artifact Verification evidence for the Composer
-# archive. It consumes the retained evidence and the existing Lead acceptance record as immutable
-# input: the record must name this package, version, SHA, and the exact evidence file. It does not
-# re-run Release Artifact Verification, re-review the release, or re-qualify the version.
+# archive. It consumes the retained evidence as immutable input, together with two values taken
+# from the Lead's existing acceptance record in the ordinary work record: the SHA-256 of the
+# accepted evidence and a reference to that record. The command checks that the evidence file is
+# exactly the accepted digest; it never reads, parses, or judges the record, and it cannot prove that
+# the acceptance exists. Its PASS is therefore mechanical: PAV is PASS only when the Lead's existing
+# acceptance for that evidence digest is recorded with this result (CI Workflow Standard §2.6), and
+# a missing or conflicting acceptance means NOT PASS there. It does not re-run Release Artifact
+# Verification, re-review the release, or re-qualify the version.
 set -euo pipefail
 
 package=maatify/php-return-target
 
 usage() {
-    printf 'Usage: %s <exact-version> <qualified-sha> <rav-evidence-file> <lead-acceptance-record-file>\n' "$0" >&2
+    printf 'Usage: %s <exact-version> <qualified-sha> <rav-evidence-file> <accepted-evidence-sha256> <acceptance-reference>\n' "$0" >&2
     exit 2
 }
 
 # NOT PASS always records its cause, established only by evidence that was checked first:
-#   evidence      the retained RAV evidence or the Lead acceptance record is missing, malformed,
-#                 inconsistent, not bound to this exact evidence, or does not correspond to the
-#                 content of the qualified SHA;
+#   evidence      the retained RAV evidence is missing, malformed, inconsistent, is not the
+#                 evidence digest that the Lead accepted, or does not correspond to the content
+#                 of the qualified SHA; or the acceptance inputs are missing or malformed;
 #   channel       the evidence is valid and the qualified content is intact at its source, but the
 #                 channel did not resolve or serve exactly that content (the channel reports the
 #                 version or file as not found or not downloadable, publishes metadata that does
@@ -36,13 +41,15 @@ fail() {
     exit 1
 }
 
-[[ $# -eq 4 ]] || usage
+[[ $# -eq 5 ]] || usage
 version=$1
 sha=$2
 evidence_file=$3
-acceptance=$4
+accepted_digest=$4
+acceptance=$5
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || usage
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
+[[ "$accepted_digest" =~ ^[0-9a-f]{64}$ ]] || usage
 
 case "$version" in
     *-alpha.*) stability_flag=@alpha ;;
@@ -63,15 +70,15 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo="$(git -C "$script_dir" rev-parse --show-toplevel)" || fail undetermined "$script_dir is not inside a Git checkout"
 [[ -f "$evidence_file" && ! -L "$evidence_file" ]] \
     || fail evidence "the retained Release Artifact Verification evidence $evidence_file is missing"
-[[ -f "$acceptance" && -s "$acceptance" ]] \
-    || fail evidence "the Lead acceptance record $acceptance is missing or empty"
+[[ -n "${acceptance//[[:space:]]/}" ]] \
+    || fail evidence 'the reference to the Lead acceptance record is empty'
 
-# The evidence must be well formed and name this exact package, version, and SHA; the existing Lead
-# acceptance record must name them and this exact evidence file. Both are checked before anything
-# is attributed to the channel or the content.
-if ! acceptance_output="$(php "$script_dir/release-evidence.php" acceptance "$acceptance" "$evidence_file" "$package" "$version" "$sha" 2>&1)"; then
-    fail evidence "${acceptance_output#\[release-evidence\] }"
-fi
+# The evidence file must be exactly the evidence the Lead accepted, and it must be well formed and
+# name this exact package, version, and SHA. Both are checked before anything is attributed to the
+# channel. The acceptance itself is recorded by the Lead and is not read here.
+evidence_digest="$(php -r 'echo hash_file("sha256", $argv[1]);' "$evidence_file")"
+[[ "$evidence_digest" == "$accepted_digest" ]] \
+    || fail evidence "the retained evidence file has sha256 $evidence_digest, not the accepted digest $accepted_digest"
 if ! evidence_output="$(php "$script_dir/release-evidence.php" validate "$evidence_file" "$package" "$version" "$sha" 2>&1)"; then
     fail evidence "${evidence_output#\[release-evidence\] }"
 fi
@@ -141,9 +148,7 @@ composer_isolated() {
 printf '[published-artifact] package %s, version %s, qualified SHA %s\n' "$package" "$version" "$sha"
 printf '[published-artifact] retained evidence: %s (sha256 %s)\n' "$evidence_file" \
     "$(php -r 'echo hash_file("sha256", $argv[1]);' "$evidence_file")"
-printf '[published-artifact] Lead acceptance record: %s (sha256 %s)\n' "$acceptance" \
-    "$(php -r 'echo hash_file("sha256", $argv[1]);' "$acceptance")"
-printf '[published-artifact] %s\n' "$acceptance_output"
+printf '[published-artifact] accepted evidence digest: %s; Lead acceptance reference: %s\n' "$accepted_digest" "$acceptance"
 composer_version="$(composer_isolated --version 2>/dev/null | grep -m1 '^Composer version' || true)"
 [[ -n "$composer_version" ]] || fail undetermined 'could not record the Composer version'
 printf '[published-artifact] %s\n' "$composer_version"
@@ -156,17 +161,20 @@ printf '[published-artifact] effective config: preferred-install=%s vendor-dir=%
 [[ "$preferred_install" == dist && "$vendor_dir" == vendor ]] \
     || fail undetermined 'the isolated Composer root does not use the controlled configuration'
 
-# A failing Composer call is a channel fault only when the channel itself reports that the version
-# or its dist is not found or cannot be downloaded. A solver, platform, or other local failure, or
-# one that says nothing about the channel, stays undetermined.
-channel_pattern='Could not find|could not be found|Failed to download|could not be downloaded|curl error|HTTP/[0-9.]+ [45][0-9][0-9]|returned HTTP'
+# A failing Composer call is a channel fault only on definitive channel evidence in its output: the
+# exact package and exact version reported as not found, or an HTTP error status for a request to the
+# pinned repository or to this package's own dist URL. Generic wording ("Could not find", "curl
+# error") is not evidence: it also comes from a missing local executable, a local DNS failure, or a
+# solver or platform problem. Without definitive evidence the cause stays undetermined, with the log.
 composer_call_failed() {
     local message=$1 log=$2
     cat "$log" >&2
-    if grep -Eq "$channel_pattern" "$log"; then
-        fail channel "$message; the channel reports it as not found or not downloadable"
+    if { grep -F "$package" "$log" | grep -F "$version" | grep -Eiq 'could not find|not found'; } \
+        || { grep -E 'https://(repo\.packagist\.org|api\.github\.com/repos/Maatify-ltd/php-return-target)[^ ]*' "$log" \
+            | grep -Eq 'HTTP/[0-9.]+ [45][0-9][0-9]|returned HTTP [45][0-9][0-9]|HTTP [45][0-9][0-9]'; }; then
+        fail channel "$message; the channel reported the exact package version or its dist as missing"
     fi
-    fail undetermined "$message; the failure does not show that the channel is at fault"
+    fail undetermined "$message; the output does not show that the channel is at fault"
 }
 composer_isolated show --all --format=json "$package" "$version" > "$work/metadata.json" 2> "$work/show.err" \
     || composer_call_failed "Composer could not read the metadata of $package $version" "$work/show.err"
@@ -220,4 +228,5 @@ case "$compare_status" in
     *) fail undetermined "the retained evidence could not be compared: $compare_output" ;;
 esac
 
-printf '[published-artifact] PASS: %s %s installed from dist at %s\n' "$package" "$version" "$sha"
+printf '[published-artifact] PASS (mechanical): %s %s installed from dist at %s\n' "$package" "$version" "$sha"
+printf '[published-artifact] This is the mechanical result only. Published Artifact Verification is PASS when the Lead'"'"'s existing acceptance (%s) of evidence sha256 %s is recorded with this result; a missing or conflicting acceptance there means NOT PASS.\n' "$acceptance" "$accepted_digest"

@@ -23,12 +23,6 @@ declare(strict_types=1);
  *   matches-git <evidence> <dir>
  *       Exit 0 only when <dir> has exactly the files and hashes the evidence retains for the Git
  *       archive, which shows that the evidence corresponds to the qualified source content.
- *   acceptance <acceptance-file> <evidence> <package> <version> <sha>
- *       Exit 0 only when the existing Lead acceptance record states the result of every release
- *       presentation obligation (`A=PASS` for each A component, `B=PASS` for each B component) and
- *       one Release Artifact Verification PASS naming this package, version, SHA, and the SHA-256
- *       of this exact evidence file, with no failing, pending, or conflicting statement. It
- *       consumes the Lead's recorded result; it neither judges nor derives it.
  *
  * Mechanical correspondence only. It does not judge meaning, and it records no semantic verdict.
  */
@@ -245,77 +239,6 @@ function failEvidence(int $code, string $message): never
     exit($code);
 }
 
-/**
- * Returns why the Lead acceptance record does not carry the complete result of exactly this
- * evidence, or null. The record is the Lead's existing work-record text, copied as written. It must
- * state the result of every release presentation obligation in the vocabulary that the verifier
- * itself prints (`<id> A=PASS`, `<id> A=PASS B=PASS`, `<id> B=PASS`), so an A-only, pending, failing
- * or missing B result can never be read as acceptance, and one overall Release Artifact
- * Verification PASS that names the package, target, SHA, and the evidence SHA-256 on the same line.
- * Nothing here judges meaning or identifies a reviewer: it only requires that the Lead's recorded
- * result is complete, unambiguous, and about this evidence.
- */
-function acceptanceFailure(string $record, string $package, string $version, string $sha, string $evidenceHash): ?string
-{
-    if (trim($record) === '') {
-        return 'the Lead acceptance record is empty';
-    }
-    $token = static fn(string $text, string $value): bool => preg_match('/(?<![A-Za-z0-9.\-])' . preg_quote($value, '/') . '(?![A-Za-z0-9\-]|\.[A-Za-z0-9])/', $text) === 1;
-    foreach (['package' => $package, 'target' => $version, 'SHA' => $sha, 'retained evidence SHA-256' => $evidenceHash] as $label => $value) {
-        if (!$token($record, $value)) {
-            return "the Lead acceptance record does not name the $label $value";
-        }
-    }
-
-    $failure = '/\b(NOT PASS|FAIL|FAILED|PENDING|UNRESOLVED|REJECTED|REQUIRED|REVIEW-REQUIRED|TBD|TODO)\b/i';
-    $components = [
-        'RP-MANIFEST' => ['A'], 'RP-FILES' => ['A'], 'RP-DIST' => ['A'], 'RP-CL-STRUCT' => ['A'],
-        'RP-ID-TARGET' => ['A', 'B'], 'RP-INSTALL' => ['A', 'B'], 'RP-SEC-LIFECYCLE' => ['A', 'B'],
-        'RP-NO-FALSE-PUB' => ['B'], 'RP-TIME-SCOPE' => ['B'], 'RP-CL-SEMANTIC' => ['B'],
-    ];
-    $stated = [];
-    $overall = 0;
-    foreach (preg_split('/\R/', $record) ?: [] as $line) {
-        $isLabel = preg_match('/\b(Release Artifact Verification|RAV)\b/i', $line) === 1;
-        $isObligation = preg_match('/^[\s>*\-`|]*(RP-[A-Z-]+)\b/', $line, $match) === 1;
-        if (!$isLabel && !$isObligation && preg_match('/\bRP-[A-Z-]+\b/', $line) !== 1) {
-            continue;
-        }
-        if (preg_match($failure, $line) === 1) {
-            return 'the Lead acceptance record states a failing, pending, or unresolved Release Artifact Verification result: ' . trim($line);
-        }
-        if ($isObligation) {
-            $id = $match[1];
-            if (!isset($components[$id])) {
-                return "the Lead acceptance record names the unknown obligation $id";
-            }
-            if (isset($stated[$id])) {
-                return "the Lead acceptance record states $id more than once";
-            }
-            foreach ($components[$id] as $component) {
-                if (preg_match('/\b' . $component . '=PASS\b/', $line) !== 1) {
-                    return "the Lead acceptance record does not state $id $component=PASS";
-                }
-            }
-            $stated[$id] = true;
-        } elseif ($isLabel && preg_match('/\bPASS\b/', $line) === 1) {
-            foreach ([$package, $version, $sha, $evidenceHash] as $value) {
-                if (!$token($line, $value)) {
-                    return 'the Lead acceptance record states a Release Artifact Verification PASS that does not name this package, target, SHA, and evidence on the same line';
-                }
-            }
-            $overall++;
-        }
-    }
-    foreach (array_keys($components) as $id) {
-        if (!isset($stated[$id])) {
-            return "the Lead acceptance record states no result for $id";
-        }
-    }
-
-    return $overall === 1 ? null : 'the Lead acceptance record must state exactly one Release Artifact Verification PASS for this candidate';
-}
-
 $arguments = $argv ?? [];
 $mode = $arguments[1] ?? '';
 
@@ -395,20 +318,5 @@ if ($mode === 'matches-git' && count($arguments) === 4) {
     exit($evidence !== null && $evidence['git'] !== [] && manifestOf($arguments[3]) === $evidence['git'] ? 0 : 1);
 }
 
-if ($mode === 'acceptance' && count($arguments) === 7) {
-    [, , $acceptancePath, $evidencePath, $package, $version, $sha] = $arguments;
-    $record = is_file($acceptancePath) ? file_get_contents($acceptancePath) : false;
-    $evidenceHash = is_file($evidencePath) ? hash_file('sha256', $evidencePath) : false;
-    if ($record === false || $evidenceHash === false) {
-        failEvidence(1, 'the Lead acceptance record or the retained evidence is not a readable file');
-    }
-    $failure = acceptanceFailure($record, $package, $version, $sha, $evidenceHash);
-    if ($failure !== null) {
-        failEvidence(1, $failure);
-    }
-    printf("[release-evidence] the Lead acceptance record names %s %s at %s and evidence sha256 %s\n", $package, $version, $sha, $evidenceHash);
-    exit(0);
-}
-
-fwrite(STDERR, "Usage: release-evidence.php manifest <dir> | prohibited <dir> | validate <evidence> <package> <version> <sha> | compare <evidence> <package> <version> <sha> <installed-dir> | matches-git <evidence> <dir> | acceptance <acceptance-file> <evidence> <package> <version> <sha>\n");
+fwrite(STDERR, "Usage: release-evidence.php manifest <dir> | prohibited <dir> | validate <evidence> <package> <version> <sha> | compare <evidence> <package> <version> <sha> <installed-dir> | matches-git <evidence> <dir>\n");
 exit(2);

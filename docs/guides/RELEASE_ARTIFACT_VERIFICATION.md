@@ -94,13 +94,17 @@ No Stable release or Stable support line exists.
 
 The CHANGELOG must contain a real undated `## [<target>]` heading, once, as the
 level-2 heading that directly follows `## [Unreleased]`. The check reads the
-headings a renderer would show: fenced code blocks and HTML comments are skipped,
-so an example there is neither counted nor rejected; an ATX heading may be
+headings a renderer would show: fenced code blocks, HTML comments, and literal
+HTML blocks (a `pre`, `script`, `style`, or `textarea` element up to its closing
+tag, and a block-level element such as `div` or `details` up to the next blank
+line) are skipped, so an example there is neither counted nor rejected; an ATX heading may be
 indented by up to three spaces or end with closing hashes; a setext underline
 makes its text line a heading; and another level-2 heading between the two, a
 dated or duplicated target heading, or a document whose only headings are
-fenced or commented has no valid section. This is structural recognition for
-this check only, not a Markdown renderer.
+fenced, commented, or inside an HTML block has no valid section. This is
+structural recognition for document-level constructs only, not a Markdown
+renderer: it does not parse headings inside block quotes or lists. The Lead's
+review (`B`) reads the raw file for anything the check cannot place.
 
 ### Retained evidence
 
@@ -109,8 +113,8 @@ target, the candidate SHA, the SHA-256 of the Git archive and the Composer
 archive, the mechanical result of each `A` component, and the SHA-256 of every
 file of each archive. Keep the file, or the CI log that printed it, with the
 qualification record, and name its SHA-256 in the Lead's acceptance record.
-Published Artifact Verification consumes the evidence together with that
-acceptance and fails closed on evidence that is malformed, incomplete,
+Published Artifact Verification consumes the evidence together with that digest
+and fails closed on evidence that is malformed, incomplete,
 duplicated, reordered, internally inconsistent, or not the content of the
 qualified SHA. Evidence for another candidate, target, or SHA is never reused.
 
@@ -139,20 +143,13 @@ or `display:none`. GitHub strips those attributes, so it shows such content that
 a standard browser hides. A regex or keyword search does not establish meaning.
 
 The Lead records the acceptance in the ordinary work record for the exact
-package, target, and candidate SHA, identifying the reviewed files, the hashes,
-the applicable verdicts, and the verification results. No separate record
-format, credential, reviewer designation, or proof of identity is needed. The
-record is the Lead's recorded result copied as written, in the vocabulary the
-verifier prints: one overall line, `Release Artifact Verification: PASS` with the
-package, the exact target, the candidate SHA, and the SHA-256 of the retained
-evidence on that same line, and one line per obligation stating its recorded
-components (`RP-MANIFEST A=PASS`; `RP-INSTALL A=PASS B=PASS`;
-`RP-NO-FALSE-PUB B=PASS`). Published Artifact Verification only checks that this
-recorded result is complete, unambiguous, and about this exact evidence: an
-A-only, pending, failing, duplicated, or missing result, or a PASS for another
-candidate, is not accepted. It does not judge meaning, derive a verdict, or
-identify a reviewer. A structural pass or a passing Final Gate does not qualify
-a release on its own.
+package, target, and candidate SHA, identifying the reviewed files, the hashes
+(including the SHA-256 of the retained evidence), the applicable verdicts for
+both `A` and `B`, and the verification results. No separate record format,
+credential, reviewer designation, or proof of identity is needed, and this
+repository prescribes no layout for the record. A structural pass or a passing
+Final Gate does not qualify a release on its own, and the scripts never read,
+parse, or judge the record.
 
 To help check a rendering method, export the regression specimens and render
 each one with it:

@@ -8,6 +8,8 @@ declare(strict_types=1);
  * install command, and the lifecycle marker, each present exactly once, and the real undated target
  * section of the changelog directly below `[Unreleased]`. Matching is lexical, except that the
  * changelog is read for real headings, so a fenced code example is never mistaken for a heading.
+ * The changelog recognition covers document-level constructs only: it does not parse headings
+ * inside block quotes or lists. A construct it cannot place does not yield A=PASS.
  * The checks interpret no prose and require no wording: whether a statement such as "unpublished"
  * is true, visible, correctly scoped, or competed with is the Lead's review (B) of the same archives.
  */
@@ -24,6 +26,10 @@ $changelog = file_get_contents($changelogPath);
 if ($readme === false || $security === false || $changelog === false) {
     exit(1);
 }
+
+// CommonMark HTML block starts of kind 6 (block-level tags) and kind 7 (one complete tag alone).
+const HTML_BLOCK_TAGS = '#^ {0,3}</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(\s|/?>|$)#i';
+const HTML_LONE_TAG = '#^ {0,3}(<[A-Za-z][A-Za-z0-9-]*(\s+[A-Za-z_:][A-Za-z0-9_.:-]*(\s*=\s*("[^"]*"|\'[^\']*\'|[^\s"\'=<>`]+))?)*\s*/?>|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$#';
 
 const STABLE_ABSENCE_LINE = 'No Stable release or Stable support line exists.';
 
@@ -71,8 +77,8 @@ function securityViolation(string $security, string $target): ?string
 }
 
 /**
- * Lists the texts of the level-2 headings that a renderer would show, in order. Fenced code blocks
- * and HTML comments are skipped, ATX headings may be indented by up to three spaces and may close
+ * Lists the texts of the level-2 headings that a renderer would show, in order. Fenced code blocks,
+ * HTML comments, and literal HTML blocks (CommonMark kinds 1, 6 and 7) are skipped, ATX headings may be indented by up to three spaces and may close
  * with hashes, and a setext underline (`---`) turns the preceding text line into a heading.
  *
  * @return list<string>
@@ -82,6 +88,7 @@ function changelogHeadings(string $changelog): array
     $headings = [];
     $fence = null;
     $inComment = false;
+    $html = null;
     $previous = '';
     foreach (preg_split('/\R/', $changelog) ?: [] as $line) {
         if (!$inComment) {
@@ -95,6 +102,35 @@ function changelogHeadings(string $changelog): array
                     && $match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence)) {
                     $fence = null;
                 }
+                continue;
+            }
+        }
+        if (!$inComment) {
+            // A CommonMark HTML block is literal markup, not Markdown: a heading-looking line inside
+            // it is no heading. Kinds 1 (pre, script, style, textarea) end at their closing tag;
+            // kinds 6 (block-level tags) and 7 (a lone complete tag) end at the next blank line.
+            if ($html === 'closing-tag') {
+                if (preg_match('#</(pre|script|style|textarea)>#i', $line) === 1) {
+                    $html = null;
+                }
+                continue;
+            }
+            if ($html === 'blank-line') {
+                if (trim($line) === '') {
+                    $html = null;
+                    $previous = '';
+                }
+                continue;
+            }
+            if (preg_match('/^ {0,3}<(pre|script|style|textarea)(\s|>|$)/i', $line) === 1) {
+                $html = preg_match('#</(pre|script|style|textarea)>#i', $line) === 1 ? null : 'closing-tag';
+                $previous = '';
+                continue;
+            }
+            if (preg_match(HTML_BLOCK_TAGS, $line) === 1
+                || ($previous === '' && preg_match(HTML_LONE_TAG, $line) === 1)) {
+                $html = 'blank-line';
+                $previous = '';
                 continue;
             }
         }
