@@ -185,8 +185,18 @@ function changelogViolation(string $changelog, string $target): ?string
     // and may be omitted, or kept empty, otherwise. Whether it is correctly kept or omitted is the
     // Lead's review (B). Structurally, the target is the first release section: first, or directly
     // after [Unreleased] when that heading is present.
-    $first = array_slice($headings, 0, 1) === ['[Unreleased]'] ? array_slice($headings, 1, 1) : array_slice($headings, 0, 1);
-    if ($first !== ["[$target]"]) {
+    // The heading is absent only when no level-2 heading is [Unreleased] at all. One that is present
+    // must be the first heading, exactly once; a copy after the target or between sections is not an
+    // omission and is not in its place.
+    $unreleased = array_keys($headings, '[Unreleased]', true);
+    if ($unreleased === []) {
+        $position = 0;
+    } elseif ($unreleased === [0]) {
+        $position = 1;
+    } else {
+        return '[Unreleased], when present, must be the first level-2 heading and appear once';
+    }
+    if (($headings[$position] ?? null) !== "[$target]") {
         return 'the first release section must be the undated target section, first or directly below Unreleased';
     }
     if (count(array_filter($headings, static fn(string $heading): bool => str_starts_with($heading, "[$target]"))) !== 1) {

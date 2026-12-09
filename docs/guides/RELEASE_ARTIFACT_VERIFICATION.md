@@ -98,6 +98,9 @@ first release section: first among the level-2 headings, or directly below
 when unallocated changes are represented and may be omitted or kept empty
 otherwise (Library Presentation §15), so the check accepts both and does not
 decide whether it was correctly kept or omitted; the Lead's review (`B`) does.
+When the heading is present anywhere, it must be the first level-2 heading and
+appear once: a copy after the target or between sections is not an omission and
+is rejected.
 The check reads the
 headings a renderer would show: fenced code blocks, HTML comments, and literal
 HTML blocks (a `pre`, `script`, `style`, or `textarea` element up to its closing
