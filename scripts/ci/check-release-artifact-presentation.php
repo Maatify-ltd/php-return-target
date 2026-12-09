@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Mechanical (A) facts for this package's release candidates, as described in
  * docs/guides/RELEASE_ARTIFACT_VERIFICATION.md: the exact lines that identify the target, the
  * install command, and the lifecycle marker, each present exactly once, and the real undated target
- * section of the changelog directly below `[Unreleased]`. Matching is lexical, except that the
+ * section of the changelog, first among its release sections (directly below `[Unreleased]` when present). Matching is lexical, except that the
  * changelog is read for real headings, so a fenced code example is never mistaken for a heading.
  * The changelog recognition covers document-level constructs only: it does not parse headings
  * inside block quotes or lists. A construct it cannot place does not yield A=PASS.
@@ -155,7 +155,7 @@ function changelogHeadings(string $changelog): array
             $inComment = true;
             $offset = $start + 4;
         }
-        if (preg_match('/^ {0,3}##(?!#)(?:[ \t]+(.*?))?[ \t]*(?:#+[ \t]*)?$/', $visible, $match) === 1) {
+        if (preg_match('/^ {0,3}##(?!#)(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/', $visible, $match) === 1) {
             $headings[] = trim($match[1] ?? '');
             $previous = '';
         } elseif ($previous !== '' && preg_match('/^ {0,3}-+[ \t]*$/', $visible) === 1) {
@@ -176,13 +176,18 @@ function changelogHeadings(string $changelog): array
 }
 
 /**
- * Returns why the changelog lacks the unique undated target section directly below Unreleased.
+ * Returns why the changelog lacks the unique undated target section first among the release sections, directly below Unreleased when that heading is present.
  */
 function changelogViolation(string $changelog, string $target): ?string
 {
     $headings = changelogHeadings($changelog);
-    if (array_slice($headings, 0, 2) !== ['[Unreleased]', "[$target]"]) {
-        return 'the first two level-2 headings must be Unreleased and the undated target section';
+    // Library Presentation 15: [Unreleased] is required only when unallocated changes are represented
+    // and may be omitted, or kept empty, otherwise. Whether it is correctly kept or omitted is the
+    // Lead's review (B). Structurally, the target is the first release section: first, or directly
+    // after [Unreleased] when that heading is present.
+    $first = array_slice($headings, 0, 1) === ['[Unreleased]'] ? array_slice($headings, 1, 1) : array_slice($headings, 0, 1);
+    if ($first !== ["[$target]"]) {
+        return 'the first release section must be the undated target section, first or directly below Unreleased';
     }
     if (count(array_filter($headings, static fn(string $heading): bool => str_starts_with($heading, "[$target]"))) !== 1) {
         return 'the target section must be unique';
@@ -205,6 +210,6 @@ if ($violation !== null) {
 
 $violation = changelogViolation($changelog, $target);
 if ($violation !== null) {
-    fwrite(STDERR, "$format archive CHANGELOG does not contain a unique undated RC directly below Unreleased: $violation.\n");
+    fwrite(STDERR, "$format archive CHANGELOG does not contain a unique undated RC as its first release section: $violation.\n");
     exit(1);
 }

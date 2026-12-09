@@ -93,14 +93,21 @@ No Stable release or Stable support line exists.
 ```
 
 The CHANGELOG must contain a real undated `## [<target>]` heading, once, as the
-level-2 heading that directly follows `## [Unreleased]`. The check reads the
+first release section: first among the level-2 headings, or directly below
+`## [Unreleased]` when that heading is present. `[Unreleased]` is required only
+when unallocated changes are represented and may be omitted or kept empty
+otherwise (Library Presentation §15), so the check accepts both and does not
+decide whether it was correctly kept or omitted; the Lead's review (`B`) does.
+The check reads the
 headings a renderer would show: fenced code blocks, HTML comments, and literal
 HTML blocks (a `pre`, `script`, `style`, or `textarea` element up to its closing
 tag, and a block-level element such as `div` or `details` up to the next blank
 line) are skipped, so an example there is neither counted nor rejected, and an
 open HTML block takes priority over a fence marker inside it; an ATX heading may be
-indented by up to three spaces or end with closing hashes; a setext underline
-makes the whole paragraph above it, every line, the heading text; and another level-2 heading between the two, a
+indented by up to three spaces and may end with a closing sequence of hashes
+that follows a space or tab (`## [x] ##`), so `## [x]#` is the text `[x]#`, not
+the exact target; a setext underline
+makes the whole paragraph above it, every line, the heading text; and another release section before the target, a
 dated or duplicated target heading, or a document whose only headings are
 fenced, commented, or inside an HTML block has no valid section. This is
 structural recognition for document-level constructs only, not a Markdown
