@@ -10,7 +10,9 @@ export GIT_AUTHOR_NAME='Release Verification Fixture' GIT_AUTHOR_EMAIL='fixture@
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 export GIT_AUTHOR_DATE='2026-01-01T12:00:00Z'
 export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
-unset COMPOSER COMPOSER_VENDOR_DIR
+# Inherited Composer settings must not shape the archives: the verifier isolates its own Composer
+# environment, and this test deliberately poisons the inherited one instead of cleaning it.
+export COMPOSER="$scratch/no-such-composer.json" COMPOSER_VENDOR_DIR="$scratch/no-such-vendor"
 export COMPOSER_DISABLE_NETWORK=1 COMPOSER_HOME="$scratch/composer-home" COMPOSER_CACHE_DIR="$scratch/cache"
 
 target=9.8.7-rc.1
@@ -72,10 +74,26 @@ expect_rejection 'configured release tag is missing or differs' "${historical_ch
 
 git init -q "$candidate"
 mkdir -p "$candidate/src" "$candidate/scripts/ci" "$candidate/docs/guides" "$candidate/examples"
-printf '%s\n' '{"name":"maatify/php-return-target","type":"library"}' > "$candidate/composer.json"
+# The changelog parser is a development tool bound to the candidate: its manifest declares the tools
+# exactly as this repository does, and the checkout holds a complete installation of them copied from
+# this repository's own (offline: no network is used by any check below).
+repo_root="$(cd "$script_dir/../.." && pwd -P)"
+[[ -f "$repo_root/vendor/autoload.php" ]] || {
+    echo 'Run composer install first: the release verification fixtures need the development tools.' >&2
+    exit 1
+}
+fixture_manifest() {
+    php -r '$dev = json_decode(file_get_contents($argv[1]), true)["require-dev"];
+        $keep = array_intersect_key($dev, array_flip(array_slice($argv, 3)));
+        echo json_encode(["name" => $argv[2], "type" => "library", "require-dev" => $keep], JSON_UNESCAPED_SLASHES), "\n";' \
+        "$repo_root/composer.json" maatify/php-return-target "$@"
+}
+fixture_manifest composer/semver league/commonmark > "$candidate/composer.json"
+cp -R "$repo_root/vendor" "$candidate/vendor"
+printf '/vendor/\n' >> "$candidate/.git/info/exclude"
 printf '<?php\n' > "$candidate/src/Fixture.php"
 cp "$script_dir/verify-release-artifact.sh" "$candidate/$verifier"
-cp "$script_dir/check-release-artifact-presentation.php" "$candidate/scripts/ci/"
+cp "$script_dir/check-release-artifact-presentation.php" "$script_dir/release-evidence.php" "$candidate/scripts/ci/"
 touch "$candidate/LICENSE" "$candidate/llms.txt" "$candidate/RETURN_TARGET_PACKAGE_REFERENCE.md" \
     "$candidate/docs/guides/USAGE_GUIDE.md" "$candidate/examples/basic_usage.php"
 cat > "$candidate/README.md" <<'MARKDOWN'
@@ -116,7 +134,7 @@ MARKDOWN
 
 git -C "$candidate" add -- composer.json src/Fixture.php "$verifier" LICENSE llms.txt \
     RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php \
-    README.md CHANGELOG.md SECURITY.md scripts/ci/check-release-artifact-presentation.php
+    README.md CHANGELOG.md SECURITY.md scripts/ci/check-release-artifact-presentation.php scripts/ci/release-evidence.php
 git -C "$candidate" commit -qm 'Unpublished RC fixture'
 candidate_sha="$(git -C "$candidate" rev-parse HEAD)"
 candidate_check=(bash "$candidate/$verifier" "$target")
@@ -130,7 +148,9 @@ printf '\nInstall the previous candidate with `composer require maatify/php-retu
     >> "$candidate/README.md"
 git -C "$candidate" commit -qm 'Candidate with a competing install command' -- README.md
 competing_sha="$(git -C "$candidate" rev-parse HEAD)"
-expect_rejection 'README does not declare' "${candidate_check[@]}" "$competing_sha"
+# Competing wording is a meaning question for the Lead's review, so the mechanical checks accept it.
+"${candidate_check[@]}" "$competing_sha" > /dev/null 2>&1
+printf 'Accepted mechanically: competing install wording is left to the Lead review\n'
 cp "$candidate/scripts/ci/check-release-artifact-presentation.php" "$scratch/checker.php"
 printf '<?php exit(0);\n' > "$candidate/scripts/ci/check-release-artifact-presentation.php"
 expect_rejection 'check-release-artifact-presentation.php in this checkout differs from candidate' \
@@ -142,6 +162,14 @@ printf '\n# A different local verifier\n' >> "$candidate/$verifier"
 expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
     "${candidate_check[@]}" "$candidate_sha"
 git -C "$candidate" checkout -q -- "$verifier"
+# A saved copy beside the canonical verifier, with different bytes, is the file Bash actually runs: the
+# canonical file is unchanged and passes its own check, so the running file must be checked as well.
+cp "$candidate/$verifier" "$candidate/scripts/ci/verify-saved-copy.sh"
+printf '\n# A saved copy with other bytes\n' >> "$candidate/scripts/ci/verify-saved-copy.sh"
+expect_rejection 'verify-release-artifact.sh in this checkout differs from candidate' \
+    bash "$candidate/scripts/ci/verify-saved-copy.sh" "$target" "$candidate_sha"
+rm "$candidate/scripts/ci/verify-saved-copy.sh"
+printf 'Rejected: a saved copy of the verifier with other bytes beside the canonical file\n'
 # A byte-identical copy of the verifier elsewhere in the checkout, next to a permissive checker, would
 # pass the byte checks while running the other checker, so it must be refused as well.
 mkdir -p "$candidate/tools"
@@ -260,127 +288,6 @@ expect_accepted_presentation() {
     printf 'Accepted in both archives: %s\n' "$description"
 }
 
-expect_rejected_presentation README.md 'Conflicting raw install command' 'README does not declare' <<'MARKDOWN'
-
-composer require maatify/php-return-target:9.8.7-rc.2@RC
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting inline install command' 'README does not declare' <<'MARKDOWN'
-
-Alternatively, run `composer require maatify/php-return-target:9.8.7-rc.2@RC`.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install command on a shared line' 'README does not declare' <<'MARKDOWN'
-
-Run `composer require maatify/php-return-target:9.8.7-rc.1@RC` or `composer require maatify/php-return-target:9.8.7-rc.2@RC`.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting fenced install with a continuation' 'README does not declare' <<'MARKDOWN'
-
-```bash
-composer --working-dir /tmp/example require \
-    "maatify/php-return-target:9.8.7-rc.2@RC"
-```
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting require with a quoted global option' 'README does not declare' <<'MARKDOWN'
-
-`composer --working-dir "/tmp/example dir" require "maatify/php-return-target:9.8.7-rc.2@RC"`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting require with a quoted global option assignment' 'README does not declare' <<'MARKDOWN'
-
-`composer --working-dir="/tmp/example dir" require "maatify/php-return-target:9.8.7-rc.2@RC"`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Install command missing an exact version' 'README does not declare' <<'MARKDOWN'
-
-Alternatively, run `composer require maatify/php-return-target`.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting operands in one Composer command' 'README does not declare' <<'MARKDOWN'
-
-`composer require maatify/php-return-target:9.8.7-rc.1@RC maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install through the require alias' 'README does not declare' <<'MARKDOWN'
-
-`composer r maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install through a require abbreviation' 'README does not declare' <<'MARKDOWN'
-
-```bash
-composer -n req maatify/php-return-target:9.8.7-rc.2@RC
-```
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting global install' 'README does not declare' <<'MARKDOWN'
-
-`composer global require maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting abbreviated global install' 'README does not declare' <<'MARKDOWN'
-
-`composer -d /tmp/example g requir maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install after a quoted separator option' 'README does not declare' <<'MARKDOWN'
-
-Alternatively, run `composer require --working-dir="/tmp/example;dir" maatify/php-return-target:9.8.7-rc.2@RC`.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install after a quoted separator value' 'README does not declare' <<'MARKDOWN'
-
-`composer --working-dir '/tmp/a&b|c' require maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install after a chained command' 'README does not declare' <<'MARKDOWN'
-
-`composer validate && composer require maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install through a quoted executable' 'README does not declare' <<'MARKDOWN'
-
-```bash
-"composer" require maatify/php-return-target:9.8.7-rc.2@RC
-```
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install through a quoted PHAR' 'README does not declare' <<'MARKDOWN'
-
-`php "composer.phar" require maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install after a redirection' 'README does not declare' <<'MARKDOWN'
-
-```bash
-composer require >install.log maatify/php-return-target:9.8.7-rc.2@RC
-```
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install through a path and descriptor redirection' 'README does not declare' <<'MARKDOWN'
-
-`/usr/local/bin/composer require 2>&1 maatify/php-return-target:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting version in a separate operand' 'README does not declare' <<'MARKDOWN'
-
-`composer require maatify/php-return-target 9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Install version from a shell expansion' 'README does not declare' <<'MARKDOWN'
-
-`composer require "maatify/php-return-target:$VERSION"`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Install command with an unterminated quote' 'README does not declare' <<'MARKDOWN'
-
-```bash
-composer require 'maatify/php-return-target:9.8.7-rc.1@RC
-```
-MARKDOWN
-
 expect_rejected_presentation CHANGELOG.md 'Duplicated dated heading' 'CHANGELOG does not contain' <<'MARKDOWN'
 
 ## [9.8.7-rc.1] - 2026-01-01
@@ -392,66 +299,9 @@ printf 'Release artifact target: `%s` (Release Candidate).\nStable support is no
 git -C "$candidate" commit -qm 'Premature support claim without valid markers' -- README.md CHANGELOG.md SECURITY.md
 expect_rejection_in_each_archive 'SECURITY does not declare' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
 
-expect_rejected_presentation SECURITY.md 'Contradictory support claim alongside valid markers' 'SECURITY contradicts' <<'MARKDOWN'
-
-Stable support is now available.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Contradictory support claim with Markdown and wrapping' 'SECURITY contradicts' <<'MARKDOWN'
-
-> **Stable support** is currently
-> available.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Contradictory support claim for a named release line' 'SECURITY contradicts' <<'MARKDOWN'
-
-Stable support is now available for the 1.x release line.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Contradictory support claim for this package' 'SECURITY contradicts' <<'MARKDOWN'
-
-Stable support is now available for this package.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Contradictory support claim for a version range' 'SECURITY contradicts' <<'MARKDOWN'
-
-Stable support is now available for 1.x.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Contradictory support claim with a non-release condition' 'SECURITY contradicts' <<'MARKDOWN'
-
-Stable releases are supported after all.
-MARKDOWN
-
 # Contract cases assert the rule that rejected them, not only the document.
-readme_reason='README does not declare the exact unpublished RC and its install target: '
-readme_text="${readme_reason}text outside the install block names Composer and the package"
-readme_install_once="${readme_reason}the install command line must appear exactly once"
-readme_install_block="${readme_reason}the install command must be the only line of a \`\`\`shell block"
+readme_reason='README does not declare the exact RC target and install command: '
 security_reason='SECURITY does not declare the exact RC and absence of Stable support: '
-security_stable='SECURITY contradicts its RC support state: line'
-
-expect_rejected_presentation SECURITY.md 'Current support limited by a later release' "$security_stable" <<'MARKDOWN'
-
-Stable support is available until the next release.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Stable support tied to an RC publication' "$security_stable" <<'MARKDOWN'
-
-Stable support is available after publication of the Release Candidate.
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Unapproved Stable heading' "$security_stable" <<'MARKDOWN'
-
-## Stable Support
-MARKDOWN
-
-expect_rejected_presentation SECURITY.md 'Stable statement inside a code block' "$security_stable" <<'MARKDOWN'
-
-```text
-Stable support is available.
-```
-MARKDOWN
 
 expect_rejected_presentation SECURITY.md 'Repeated Stable absence line' \
     "${security_reason}the Stable absence line must appear exactly once" <<'MARKDOWN'
@@ -468,39 +318,12 @@ MARKDOWN
 expect_rejected_rewrite SECURITY.md 'Stable absence line joined to other text' 'SECURITY does not declare' \
     's/^No Stable release or Stable support line exists\.$/$& Support is limited./m'
 
-expect_rejected_presentation README.md 'Conflicting install after prose naming Composer' "$readme_text" <<'MARKDOWN'
-
-Use Composer to run composer require maatify/php-return-target:9.8.7-rc.2@RC
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install in an inline span across lines' "$readme_text" <<'MARKDOWN'
-
-Run `composer require
-maatify/php-return-target:9.8.7-rc.2@RC` now.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Composer and the package across wrapped prose' "$readme_text" <<'MARKDOWN'
-
-Composer resolves this package as
-maatify/php-return-target when installed.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Conflicting install with different letter case' "$readme_text" <<'MARKDOWN'
-
-`COMPOSER REQUIRE MAATIFY/PHP-RETURN-TARGET:9.8.7-rc.2@RC`
-MARKDOWN
-
-expect_rejected_presentation README.md 'Duplicated install block' "$readme_install_once" <<'MARKDOWN'
+expect_rejected_presentation README.md 'Duplicated install block' "${readme_reason}the install command line must appear exactly once" <<'MARKDOWN'
 
 ```shell
 composer require maatify/php-return-target:9.8.7-rc.1@RC
 ```
 MARKDOWN
-
-expect_rejected_rewrite README.md 'Wrong target beside the correct install line' "$readme_install_block" \
-    's/^composer require maatify\/php-return-target:9\.8\.7-rc\.1\@RC$/$&\ncomposer require maatify\/php-return-target:9.8.7-rc.2\@RC/m'
-
-expect_rejected_rewrite README.md 'Install block with another fence label' "$readme_install_block" 's/^```shell$/```sh/m'
 
 expect_rejected_rewrite README.md 'Install line with trailing text' 'README does not declare' \
     's/^composer require maatify\/php-return-target:9\.8\.7-rc\.1\@RC$/$& --no-update/m'
@@ -511,19 +334,33 @@ expect_rejected_presentation README.md 'Repeated README target marker' \
 **Release artifact target — `9.8.7-rc.1` (Release Candidate)**
 MARKDOWN
 
-expect_rejected_presentation README.md 'Repeated unpublished statement' \
-    "${readme_reason}the unpublished statement must appear exactly once" <<'MARKDOWN'
+# The unpublished statement is a B-only claim (RP-NO-FALSE-PUB, RP-TIME-SCOPE): the Lead reviews its
+# truth and scope, and the mechanical checks neither require nor forbid its wording.
+expect_accepted_presentation README.md 'Repeated unpublished statement is left to the Lead' <<'MARKDOWN'
 
 At qualification, `9.8.7-rc.1` is unpublished.
 MARKDOWN
 
-expect_rejected_rewrite README.md 'Missing unpublished statement' 'README does not declare' \
+expect_accepted_rewrite() {
+    local file=$1 description=$2 expression=$3 output format
+    git -C "$candidate" checkout "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+    perl -0pi -e "$expression" "$candidate/$file"
+    if git -C "$candidate" diff --quiet -- "$file"; then
+        printf 'Rewrite did not change %s for %s\n' "$file" "$description" >&2
+        exit 1
+    fi
+    git -C "$candidate" commit -qm "$description" -- README.md CHANGELOG.md SECURITY.md
+    output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)"
+    for format in git composer; do
+        [[ "$output" == *"[release-artifact] $format archive passed structural checks"* ]] || {
+            printf 'Expected %s archive acceptance for %s:\n%s\n' "$format" "$description" "$output" >&2
+            exit 1
+        }
+    done
+    printf 'Accepted in both archives: %s\n' "$description"
+}
+expect_accepted_rewrite README.md 'Absent unpublished wording is left to the Lead' \
     's/At qualification, `9\.8\.7-rc\.1` is unpublished\. //'
-
-expect_rejected_presentation README.md 'Install named with Composer at a sentence end' "$readme_text" <<'MARKDOWN'
-
-Install maatify/php-return-target with Composer.
-MARKDOWN
 
 expect_accepted_presentation README.md 'Neutral HTML layout and HTML-like text inside a code block' <<'MARKDOWN'
 
@@ -616,40 +453,26 @@ Run `composer validate` before tagging.
 The maatify/php-return-target-examples package is installed with Composer separately.
 MARKDOWN
 
-# Acceptance policy changes under the approved presentation contract.
-# The first two specimens (F28-08) were already rejected in 37cc8c0, but review expected acceptance;
-# the contract now rejects them by design. The other rejected specimens passed the checker in 37cc8c0.
-# The Composer manifest link was rejected from 0e871bd to 69aa9c4, while Composer also matched
-# composer.json. Composer now matches only the executable or PHAR, so the badge row is accepted.
-# The three layout specimens were rejected only in 69aa9c4. Layout alone hides nothing here, and
-# the rendered review judges visibility, so they are accepted again.
-expect_rejected_presentation README.md 'Policy: printed install command in a code block' "$readme_text" <<'MARKDOWN'
+# The mechanical checks establish exact marker lines only. Wording, competing instructions, and
+# support claims are meaning questions for the Lead's review (the B components), so these pass.
+expect_accepted_presentation README.md 'Competing install wording is left to the Lead' <<'MARKDOWN'
 
-```bash
-echo composer require maatify/php-return-target:9.8.7-rc.2@RC
-```
+Alternatively, run `composer require maatify/php-return-target:9.8.7-rc.2@RC`.
 MARKDOWN
 
-expect_rejected_presentation README.md 'Policy: prose naming Composer and the package' "$readme_text" <<'MARKDOWN'
+expect_accepted_presentation README.md 'Prose naming Composer and the package' <<'MARKDOWN'
 
 Composer isn't needed to install maatify/php-return-target manually.
 MARKDOWN
 
-expect_rejected_presentation README.md 'Policy: exact target outside the install block' "$readme_text" <<'MARKDOWN'
+expect_accepted_presentation SECURITY.md 'Stable wording in another sense is left to the Lead' <<'MARKDOWN'
 
-An equivalent command is `composer --no-plugins require "maatify/php-return-target:9.8.7-rc.1@RC"`.
+Reports receive no stable response-time commitment.
 MARKDOWN
 
-expect_rejected_presentation README.md 'Policy: exact target through the require alias' "$readme_text" <<'MARKDOWN'
+expect_accepted_presentation SECURITY.md 'A support claim is left to the Lead' <<'MARKDOWN'
 
-The alias form `composer r maatify/php-return-target:9.8.7-rc.1@RC` installs the same target.
-MARKDOWN
-
-expect_rejected_presentation README.md 'Policy: package named in a non-install Composer command' "$readme_text" <<'MARKDOWN'
-
-```bash
-composer require --working-dir="maatify/php-return-target" psr/clock:1.0.0
-```
+Stable support is now available.
 MARKDOWN
 
 expect_accepted_presentation README.md 'Policy: tilde code block' <<'MARKDOWN'
@@ -678,19 +501,319 @@ expect_accepted_presentation README.md 'Policy: Composer manifest link beside a 
 [![Packagist](https://img.shields.io/badge/Packagist-blue)](https://packagist.org/packages/maatify/php-return-target)
 MARKDOWN
 
-expect_rejected_rewrite README.md 'Policy: install block labelled bash' "$readme_install_block" 's/^```shell$/```bash/m'
 
-expect_rejected_presentation SECURITY.md 'Policy: conditional Stable wording' "$security_stable" <<'MARKDOWN'
+# The parser is bound to the candidate: its exact manifest must declare it, the checkout must hold a
+# matching installation, and nothing may fall back to another vendor directory.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+declared_manifest="$(cat "$candidate/composer.json")"
+printf '{"name":"maatify/php-return-target","type":"library"}\n' > "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Candidate that does not declare the parser' -- composer.json
+expect_rejection 'does not declare league/commonmark' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+printf '%s\n' "$declared_manifest" | sed 's/"league\/commonmark":"[^"]*"/"league\/commonmark":"^3.0"/' > "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Candidate declaring another parser major' -- composer.json
+expect_rejection 'does not satisfy' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+git -C "$candidate" checkout -q "$candidate_sha" -- composer.json
+git -C "$candidate" commit -qm 'Candidate declaring the parser again' -- composer.json
+mv "$candidate/vendor" "$scratch/vendor-away"
+expect_rejection 'no installed development dependencies' "${candidate_check[@]}" "$candidate_sha"
+mv "$scratch/vendor-away" "$candidate/vendor"
+printf 'Rejected: a candidate without the declared parser, with another major, or without an installation\n'
 
-Stable support is available only after publication of a Stable release.
-MARKDOWN
+# Retained evidence: the identity of the candidate, the hashes of both archives, and the hash of
+# every file of each archive, written only when every mechanical check passed.
+evidence="$scratch/evidence"
+output="$("${candidate_check[@]}" "$candidate_sha" "$evidence" 2>&1)"
+for coverage in 'RP-MANIFEST A=PASS (A-only' 'RP-FILES A=PASS (A-only' 'RP-DIST A=PASS (A-only' 'RP-CL-STRUCT A=PASS (A-only' \
+    'RP-ID-TARGET A=PASS B=LEAD-REVIEW-REQUIRED' 'RP-INSTALL A=PASS B=LEAD-REVIEW-REQUIRED' \
+    'RP-SEC-LIFECYCLE A=PASS B=LEAD-REVIEW-REQUIRED' 'RP-NO-FALSE-PUB B=LEAD-REVIEW-REQUIRED (no mechanical verdict)' \
+    'RP-TIME-SCOPE B=LEAD-REVIEW-REQUIRED (no mechanical verdict)' 'RP-CL-SEMANTIC B=LEAD-REVIEW-REQUIRED (no mechanical verdict)' \
+    'is not PASS until the Lead records the semantic review'; do
+    [[ "$output" == *"$coverage"* ]] || { printf 'Missing coverage line %s:\n%s\n' "$coverage" "$output" >&2; exit 1; }
+done
+printf 'Checked: every release presentation obligation is reported with its proof components\n'
+grep -qx 'release-artifact-evidence: 1' "$evidence"
+grep -qx "target: $target" "$evidence"
+grep -qx "sha: $candidate_sha" "$evidence"
+grep -Eq '^git-archive-sha256: [0-9a-f]{64}$' "$evidence"
+grep -Eq '^composer-archive-sha256: [0-9a-f]{64}$' "$evidence"
+for section in '\[git-archive-files\]' '\[composer-archive-files\]'; do
+    grep -q "^$section\$" "$evidence"
+done
+for file in composer.json README.md CHANGELOG.md SECURITY.md LICENSE llms.txt RETURN_TARGET_PACKAGE_REFERENCE.md \
+    docs/guides/USAGE_GUIDE.md examples/basic_usage.php src/Fixture.php; do
+    [[ "$(grep -c -E "^[0-9a-f]{64}  $file\$" "$evidence")" -eq 2 ]] || {
+        printf 'The evidence does not retain a hash of %s for both archives\n' "$file" >&2
+        exit 1
+    }
+done
+expected_readme_hash="$(git -C "$candidate" show "$candidate_sha:README.md" | php -r 'echo hash("sha256", stream_get_contents(STDIN));')"
+[[ "$(grep -c "^$expected_readme_hash  README.md\$" "$evidence")" -eq 2 ]] \
+    || { printf 'The evidence hash of README.md is not the hash of the candidate file\n' >&2; exit 1; }
+printf 'Checked: the evidence retains the identity and the file hashes of both archives\n'
 
-expect_rejected_presentation SECURITY.md 'Policy: negated Stable wording from the RC.3 policy' "$security_stable" <<'MARKDOWN'
+# A verification that fails writes no evidence.
+rm -f "$scratch/rejected-evidence"
+expect_rejection 'Usage:' bash "$candidate/$verifier" 'not-a-version' "$candidate_sha" "$scratch/rejected-evidence"
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+printf '\n**Release artifact target — `%s` (Release Candidate)**\n' "$target" >> "$candidate/README.md"
+git -C "$candidate" commit -qm 'Rejected candidate for the evidence check' -- README.md
+rejected_sha="$(git -C "$candidate" rev-parse HEAD)"
+if "${candidate_check[@]}" "$rejected_sha" "$scratch/rejected-evidence" >/dev/null 2>&1; then
+    printf 'Expected rejection of the candidate with a repeated marker\n' >&2
+    exit 1
+fi
+[[ ! -e "$scratch/rejected-evidence" ]] || { printf 'A rejected verification wrote evidence\n' >&2; exit 1; }
+printf 'Checked: a rejected verification retains no evidence\n'
 
-The published RC does not establish a supported Stable release line.
-MARKDOWN
+# CHANGELOG structure is read from real headings (RP-CL-STRUCT), not from every matching line: a
+# fenced example must neither fail a correct changelog nor stand in for a missing real section.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+printf '\nExample entry format:\n\n```markdown\n## [9.8.7-rc.1] - 2026-01-01\n## [Unreleased]\n```\n' >> "$candidate/CHANGELOG.md"
+git -C "$candidate" commit -qm 'Changelog with a fenced heading example' -- README.md CHANGELOG.md SECURITY.md
+fenced_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" || {
+    printf 'Expected acceptance of a correct changelog with a fenced heading example:\n%s\n' "$fenced_output" >&2
+    exit 1
+}
+printf 'Accepted in both archives: a fenced heading example in a correct changelog\n'
 
-expect_rejected_presentation SECURITY.md 'Policy: Stable used in another sense' "$security_stable" <<'MARKDOWN'
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md
+printf 'Intro only.\n\n```markdown\n## [Unreleased]\n\n## [%s]\n```\n' "$target" > "$candidate/CHANGELOG.md"
+git -C "$candidate" commit -qm 'Changelog whose only headings are fenced' -- README.md CHANGELOG.md SECURITY.md
+expect_rejection_in_each_archive 'CHANGELOG does not contain' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
 
-Reports receive no stable response-time commitment.
-MARKDOWN
+# The manifest identity is the package name with no committed version (RP-MANIFEST).
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json
+printf '%s\n' '{"name":"maatify/php-return-target","type":"library","version":"9.8.7"}' > "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Manifest with a committed version' -- README.md CHANGELOG.md SECURITY.md composer.json
+expect_rejection 'wrong package name or a committed version' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+git -C "$candidate" checkout -q "$candidate_sha" -- composer.json
+
+# A symbolic link never stands in for a required or runtime file, even when it points at the same
+# bytes: file type and bytes must both correspond to the candidate.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src/Fixture.php
+git -C "$candidate" rm -q --cached -- src/Fixture.php
+cp "$candidate/src/Fixture.php" "$candidate/src/Fixture.target"
+rm "$candidate/src/Fixture.php"
+ln -s Fixture.target "$candidate/src/Fixture.php"
+git -C "$candidate" add -- src/Fixture.php src/Fixture.target
+git -C "$candidate" commit -qm 'Runtime file stored as a symbolic link' -- README.md CHANGELOG.md SECURITY.md composer.json src/Fixture.php src/Fixture.target
+symlink_runtime_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" && {
+    printf 'Expected rejection of a runtime symbolic link:\n%s\n' "$symlink_runtime_output" >&2
+    exit 1
+}
+[[ "$symlink_runtime_output" == *'archive runtime tree differs from candidate'* ]] || {
+    printf 'Unexpected rejection of a runtime symbolic link:\n%s\n' "$symlink_runtime_output" >&2
+    exit 1
+}
+printf 'Rejected: a runtime file stored as a symbolic link\n'
+git -C "$candidate" rm -q --cached -- src/Fixture.php src/Fixture.target
+rm -f "$candidate/src/Fixture.php" "$candidate/src/Fixture.target"
+git -C "$candidate" checkout -q "$candidate_sha" -- src/Fixture.php
+
+git -C "$candidate" rm -q --cached -- llms.txt
+rm "$candidate/llms.txt"
+ln -s LICENSE "$candidate/llms.txt"
+git -C "$candidate" add -- llms.txt
+git -C "$candidate" commit -qm 'Required file stored as a symbolic link' -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+symlink_required_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" && {
+    printf 'Expected rejection of a required symbolic link:\n%s\n' "$symlink_required_output" >&2
+    exit 1
+}
+[[ "$symlink_required_output" == *'archive is missing the regular file llms.txt'* ]] || {
+    printf 'Unexpected rejection of a required symbolic link:\n%s\n' "$symlink_required_output" >&2
+    exit 1
+}
+printf 'Rejected: a required file stored as a symbolic link\n'
+git -C "$candidate" rm -q --cached -- llms.txt
+rm -f "$candidate/llms.txt"
+git -C "$candidate" checkout -q "$candidate_sha" -- llms.txt
+
+# Evidence is never overwritten, and an existing file is refused before any work starts.
+existing="$scratch/existing-evidence"
+printf 'previous result\n' > "$existing"
+expect_rejection 'already exists' "${candidate_check[@]}" "$candidate_sha" "$existing"
+[[ "$(cat "$existing")" == 'previous result' ]] || { printf 'An existing evidence file was changed\n' >&2; exit 1; }
+printf 'Checked: an existing evidence file is refused and left unchanged\n'
+
+# A file that appears at the destination while the verification runs is never overwritten, and its
+# creation is not reported as written evidence: the destination is created exclusively.
+race_bin="$scratch/race-bin"
+mkdir -p "$race_bin"
+real_php="$(command -v php)"
+cat > "$race_bin/php" <<RACE
+#!/usr/bin/env bash
+if [[ "\${2:-}" == validate && ! -e "$scratch/raced-evidence" ]]; then
+    printf 'created by another process\\n' > "$scratch/raced-evidence"
+fi
+exec "$real_php" "\$@"
+RACE
+chmod +x "$race_bin/php"
+raced_output="$(PATH="$race_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" "$scratch/raced-evidence" 2>&1)" \
+    && { printf 'Expected a refusal when the destination appears during the run:\n%s\n' "$raced_output" >&2; exit 1; }
+[[ "$raced_output" == *'could not be created without overwriting'* && "$raced_output" != *'evidence file written'* ]] \
+    || { printf 'Unexpected result for the destination that appeared:\n%s\n' "$raced_output" >&2; exit 1; }
+[[ "$(cat "$scratch/raced-evidence")" == 'created by another process' ]] \
+    || { printf 'A file that appeared during the run was overwritten\n' >&2; exit 1; }
+printf 'Checked: a destination that appears during the run is not overwritten and not reported as written\n'
+
+# A directory that appears at the destination during the run is not a place to put the file: nothing
+# is written inside it, nothing is reported as written, and it is left as it is.
+dir_race_bin="$scratch/dir-race-bin"
+mkdir -p "$dir_race_bin" "$scratch/dir-race-parent"
+cat > "$dir_race_bin/php" <<DIRRACE
+#!/usr/bin/env bash
+if [[ "\${2:-}" == validate && ! -e "$scratch/dir-race-parent/evidence" ]]; then
+    mkdir "$scratch/dir-race-parent/evidence"
+fi
+exec "$real_php" "\$@"
+DIRRACE
+chmod +x "$dir_race_bin/php"
+dir_output="$(PATH="$dir_race_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" "$scratch/dir-race-parent/evidence" 2>&1)" \
+    && { printf 'Expected a refusal when a directory appears at the destination:\n%s\n' "$dir_output" >&2; exit 1; }
+[[ "$dir_output" == *'could not be created without overwriting'* && "$dir_output" != *'evidence file written'* ]] \
+    || { printf 'Unexpected result for a directory at the destination:\n%s\n' "$dir_output" >&2; exit 1; }
+[[ -d "$scratch/dir-race-parent/evidence" && -z "$(ls -A "$scratch/dir-race-parent/evidence")" \
+    && "$(ls -A "$scratch/dir-race-parent")" == evidence ]] \
+    || { printf 'A directory at the destination was written into or left staging files\n' >&2; exit 1; }
+printf 'Checked: a directory that appears at the destination is not written into and not reported as written\n'
+
+# A write that fails part-way must not leave a short file at the destination or claim success. The
+# stand-in cat writes part of the evidence and fails; the destination must not exist afterwards, no
+# staging file may remain beside it, and a file that already exists there stays untouched.
+fail_bin="$scratch/fail-bin"
+mkdir -p "$fail_bin"
+real_cat="$(command -v cat)"
+cat > "$fail_bin/cat" <<FAILCAT
+#!/usr/bin/env bash
+if [[ \$# == 1 && "\$(basename "\$1")" == evidence ]]; then
+    head -c 10 "\$1"
+    exit 1
+fi
+exec "$real_cat" "\$@"
+FAILCAT
+chmod +x "$fail_bin/cat"
+partial_dir="$scratch/partial-dir"
+mkdir -p "$partial_dir"
+partial_output="$(PATH="$fail_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" "$partial_dir/evidence" 2>&1)" \
+    && { printf 'Expected a failure when the evidence write fails:\n%s\n' "$partial_output" >&2; exit 1; }
+[[ "$partial_output" == *'could not be written completely'* && "$partial_output" != *'evidence file written'* ]] \
+    || { printf 'Unexpected result for a failed write:\n%s\n' "$partial_output" >&2; exit 1; }
+[[ -z "$(ls -A "$partial_dir")" ]] || { printf 'A failed write left files behind: %s\n' "$(ls -A "$partial_dir")" >&2; exit 1; }
+printf 'Checked: a failed evidence write leaves neither a short destination nor a staging file\n'
+# The published file is exactly the verified evidence, and no staging file remains.
+published_dir="$scratch/published-dir"
+mkdir -p "$published_dir"
+"${candidate_check[@]}" "$candidate_sha" "$published_dir/evidence" > /dev/null
+[[ "$(ls -A "$published_dir")" == evidence ]] || { printf 'Unexpected files after publication: %s\n' "$(ls -A "$published_dir")" >&2; exit 1; }
+printf 'Checked: the evidence is published as one complete file with no staging leftovers\n'
+
+# The retained evidence is complete: the mechanical results and well-formed, consistent hashes.
+fresh="$scratch/fresh-evidence"
+"${candidate_check[@]}" "$candidate_sha" "$fresh" > /dev/null
+grep -qx '\[mechanical-results\]' "$fresh"
+for obligation in RP-MANIFEST RP-FILES RP-DIST RP-CL-STRUCT RP-ID-TARGET RP-INSTALL RP-SEC-LIFECYCLE; do
+    grep -qx "$obligation A=PASS" "$fresh" || { printf 'The evidence lacks %s\n' "$obligation" >&2; exit 1; }
+done
+printf 'Checked: the evidence records the mechanical results\n'
+
+# RP-CL-STRUCT reads real level-2 headings: not text inside an HTML comment, not an extra section
+# between Unreleased and the target, and not a duplicated heading with a legal indent. Fenced and
+# commented examples never count, and a legal closing sequence does.
+changelog_case() {
+    local description=$1 verdict=$2 content=$3 output
+    git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+    printf '%b' "$content" > "$candidate/CHANGELOG.md"
+    git -C "$candidate" commit -qm "Changelog case: $description" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+    if [[ "$verdict" == reject ]]; then
+        expect_rejection_in_each_archive 'CHANGELOG does not contain' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+    else
+        output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" 2>&1)" || {
+            printf 'Expected acceptance for the changelog case %s:\n%s\n' "$description" "$output" >&2
+            exit 1
+        }
+        printf 'Accepted in both archives: changelog case %s\n' "$description"
+    fi
+}
+changelog_case 'headings only inside an HTML comment' reject "<!--\n## [Unreleased]\n\n## [$target]\n-->\nIntro.\n"
+changelog_case 'an extra section between Unreleased and the target' reject "## [Unreleased]\n\n## Other section\n\n## [$target]\n"
+changelog_case 'a duplicated dated target heading with a legal indent' reject "## [Unreleased]\n\n## [$target]\n\n  ## [$target] - 2026-01-01\n"
+changelog_case 'a dated target heading instead of the undated one' reject "## [Unreleased]\n\n## [$target] - 2026-01-01\n"
+changelog_case 'a setext duplicate of the target' reject "## [Unreleased]\n\n## [$target]\n\n[$target]\n----\n"
+changelog_case 'headings only inside a literal pre block' reject "<pre>\n## [Unreleased]\n\n## [$target]\n</pre>\nIntro.\n"
+changelog_case 'headings only inside a block-level HTML element' reject "<div>\n## [Unreleased]\n## [$target]\n</div>\n"
+changelog_case 'headings swallowed by a details block with no blank line' reject "<details>\n<summary>Notes</summary>\n## [Unreleased]\n## [$target]\n</details>\n"
+changelog_case 'real headings after a layout block and a pre example' accept "<div align=\"center\">\n<b>Logo</b>\n</div>\n\n<pre>\n## [9.9.9]\n</pre>\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'Unreleased omitted with the target as the first release section' accept "## [$target]\n\nText.\n\n## [1.0.0-rc.3] - 2026-01-01\n"
+changelog_case 'Unreleased omitted and an older section first' reject "## [1.0.0-rc.3] - 2026-01-01\n\n## [$target]\n"
+changelog_case 'Unreleased omitted and the target duplicated' reject "## [$target]\n\n## [$target]\n"
+changelog_case 'Unreleased omitted and a dated target' reject "## [$target] - 2026-01-01\n"
+changelog_case 'Unreleased after the target and an older section' reject "## [$target]\n\n## [Unreleased]\n\n## [1.0.0-rc.3] - 2026-01-01\n"
+changelog_case 'Unreleased after the target, older section, last' reject "## [$target]\n\n## [1.0.0-rc.3] - 2026-01-01\n\n## [Unreleased]\n"
+changelog_case 'Unreleased repeated after the target' reject "## [Unreleased]\n\n## [$target]\n\n## [Unreleased]\n\n## [1.0.0-rc.3] - 2026-01-01\n"
+changelog_case 'Unreleased in its place with an older section after the target' accept "## [Unreleased]\n\n## [$target]\n\n## [1.0.0-rc.3] - 2026-01-01\n"
+changelog_case 'a heading then a thematic break leaves the real sections' accept "# Changelog\n---\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a list then a thematic break leaves the real sections' accept "- item\n---\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a block quote then a thematic break leaves the real sections' accept "> note\n---\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'an example inside a list item before the real sections' accept "- Example:\n\n  ## [Unreleased]\n\n  ## [$target]\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a setext level-1 title before the sections' accept "Title\n=====\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'an inline comment after the target heading' accept "## [Unreleased]\n\n## [$target] <!-- note -->\n"
+changelog_case 'a line that opens with a comment hides the heading text after it' reject "Intro\n\n<!-- c --> ## [$target]\n"
+changelog_case 'a closing comment line hides the heading text after it' reject "Intro\n\n<!--\nx\n--> ## [$target]\n"
+changelog_case 'headings only inside a list item' reject "- ## [Unreleased]\n  ## [$target]\n"
+changelog_case 'headings only inside a block quote' reject "> ## [Unreleased]\n>\n> ## [$target]\n"
+changelog_case 'a raw HTML h2 duplicate of the target is not provable' reject "## [Unreleased]\n\n## [$target]\n\n<h2>[$target]</h2>\n"
+changelog_case 'an inline raw HTML h2 is not provable' reject "## [Unreleased]\n\n## [$target]\n\ntext <h2>[$target]</h2>\n"
+changelog_case 'a hash glued to the target heading is not the exact target' reject "## [Unreleased]\n\n## [$target]#\n"
+changelog_case 'legal closing hashes keep the exact target' accept "## [Unreleased]\n\n## [$target] ##\n"
+changelog_case 'a literal fence inside a pre block hides nothing after it' accept "<pre>\n\`\`\`\n</pre>\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a multi-line setext paragraph is not the target section' reject "## [Unreleased]\n\nIntro line\n[$target]\n---\n"
+changelog_case 'a multi-line setext paragraph is not the Unreleased section' reject "Notes\n[Unreleased]\n---\n\n## [$target]\n"
+changelog_case 'a single-line setext heading still counts' accept "## [Unreleased]\n\n[$target]\n---\n"
+# R9: an h2 that is only mentioned (code span, escaped text, a comment) is not a heading, and one that
+# the parser identifies as raw HTML is.
+changelog_case 'a code span that mentions an h2 element is not a heading' accept "Use \`<h2>\` for sections.\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'escaped text that mentions an h2 element is not a heading' accept "Write \\\\<h2>x\\\\</h2> literally.\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a comment that mentions an h2 element is not a heading' accept "<!-- <h2> -->\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'real headings after a commented example' accept "<!--\n## [9.9.9]\n-->\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'headings with legal closing hashes' accept "## [Unreleased] ##\n\n## [$target] ##\n"
+changelog_case 'a multi-line comment between the two headings' accept "## [Unreleased]\n\n<!--\n## [Other]\n-->\n\n## [$target]\n"
+
+# The evidence must be accepted by the reader that later consumes it, and a path that the line-oriented
+# evidence cannot represent is never a mechanical PASS.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+git -C "$candidate" commit -qm 'Restore the baseline' -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt || true
+baseline_evidence="$scratch/baseline-evidence"
+"${candidate_check[@]}" "$candidate_sha" "$baseline_evidence" > /dev/null
+php "$script_dir/release-evidence.php" validate "$baseline_evidence" maatify/php-return-target "$target" "$candidate_sha" \
+    || { printf 'The evidence that the verifier wrote is not accepted by the evidence reader\n' >&2; exit 1; }
+printf 'Checked: the evidence that the verifier writes is accepted by the evidence reader\n'
+
+odd_name=$'src/odd\tname.php'
+printf '<?php\n' > "$candidate/$odd_name"
+git -C "$candidate" add -- "$odd_name"
+git -C "$candidate" commit -qm 'Runtime file with a control character in its name' -- "$odd_name"
+odd_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" "$scratch/odd-evidence" 2>&1)" && {
+    printf 'Expected rejection of a path with a control character:\n%s\n' "$odd_output" >&2
+    exit 1
+}
+[[ ( "$odd_output" == *'cannot represent'* || "$odd_output" == *'illegal character'* ) && ! -e "$scratch/odd-evidence" ]] || {
+    printf 'Unexpected rejection or an evidence file for a path with a control character:\n%s\n' "$odd_output" >&2
+    exit 1
+}
+[[ "$odd_output" != *'A=PASS'* ]] || { printf 'A mechanical PASS was reported for an unrepresentable path\n' >&2; exit 1; }
+printf 'Rejected: a path that the evidence cannot represent, with no evidence and no mechanical PASS\n'
+git -C "$candidate" rm -q -- "$odd_name"
+git -C "$candidate" commit -qm 'Remove the odd file' -- "$odd_name"
+
+# One prohibited-path list serves the verifier, the evidence, and the published check, including
+# directories that are empty.
+prohibited_root="$scratch/prohibited"
+mkdir -p "$prohibited_root/a/.git" "$prohibited_root/b/vendor" "$prohibited_root/c/.env.local" "$prohibited_root/ok/src"
+: > "$prohibited_root/d.pem"
+: > "$prohibited_root/ok/src/file.php"
+prohibited_list="$(php "$script_dir/release-evidence.php" prohibited "$prohibited_root")"
+for expected in a/.git b/vendor c/.env.local d.pem; do
+    grep -qx "$expected" <<< "$prohibited_list" || { printf 'The prohibited list misses %s:\n%s\n' "$expected" "$prohibited_list" >&2; exit 1; }
+done
+! grep -q '^ok' <<< "$prohibited_list" || { printf 'The prohibited list names an allowed path\n' >&2; exit 1; }
+printf 'Checked: the prohibited-path list includes empty directories and excludes allowed paths\n'

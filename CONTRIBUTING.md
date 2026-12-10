@@ -15,12 +15,34 @@ and do not add unrelated cleanup to the same change.
 
 ## Local Verification
 
-Run the following latest-compatible sequence:
+Check the installed interpreter first with
+`php scripts/ci/check-php-patch-floor.php <minor>` (`8.4`, `8.5`, or `8.6`). It
+needs the pinned policy and, for PHP 8.6, official evidence for the exact actual
+patch. Then run the sequences below in clean, disposable checkouts, for example
+created with `git worktree add`, and delete them afterwards. The latest-compatible
+sequence unsets `config.platform.php`, which changes `composer.json`; never undo
+that by discarding changes in a working tree that holds your own work.
 
-```text
+Latest-compatible, resolved against the actual interpreter. The original manifest is copied to a unique temporary file, not next to the checkout, and an `EXIT` trap removes it on success and on failure. The explicit `if … exit 1` stops the sequence, exactly as the CI step does, when the `config.platform.php` override is still present after the unset:
+
+```bash
+# Run this as a script in the disposable checkout (for example: bash latest.sh), not by pasting it
+# into an interactive shell: `exit` and `set -e` would close or misbehave in that shell.
+set -eu
+original="$(mktemp)"
+trap 'rm -f "$original"' EXIT
 composer validate --strict
+cp composer.json "$original"
+composer config --unset platform.php
+if composer config platform.php >/dev/null 2>&1; then
+    echo 'A config.platform.php override remains; resolution would not use the actual interpreter.' >&2
+    exit 1
+fi
+echo "Effective config.platform: $(composer config platform)"
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
+php scripts/ci/check-php-constraint.php "$original"
+php scripts/ci/check-php-constraint.php --self-test
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -33,11 +55,16 @@ composer verify:consumer
 composer check:workflows
 ```
 
-Run the following lowest-supported sequence:
+Lowest-supported, on the technical minimum platform `8.4.0` that `composer.json`
+declares (`composer config platform.php` must print `8.4.0`), on a qualified
+PHP 8.4:
 
 ```text
+composer validate --strict
+composer config platform.php
 composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
+composer check:php-constraint
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -48,7 +75,8 @@ composer test:system
 composer check:examples
 ```
 
-Restore the latest-compatible state after the lowest-supported run.
+Rerun the latest-compatible sequence in its own checkout after the lowest
+check; the two never share a working tree.
 
 ## Testing Boundary
 

@@ -1,17 +1,56 @@
 # Published Artifact Verification
 
-Run this command with the script from a checkout that has the release tag,
-using Bash, a supported PHP version, Composer, Git, tar, and a `diff` that
-supports `--no-dereference`, such as GNU diffutils 3.3 or later or the macOS
-`diff`. The command fails before it installs anything when `diff` lacks that
-option. The script uses the checkout it belongs to, from any working
-directory, and the checkout must be owned by the current user, because the
-isolated clone reads no `safe.directory` setting. Pass the exact published
-version and the full qualified SHA.
+Published Artifact Verification (PAV) runs after exact version `X` is
+externally published. It proves that the approved Composer channel serves the
+qualified immutable artifact. It consumes the retained evidence of Release
+Artifact Verification (RAV) as immutable input. It does not repeat RAV, does
+not review the release again, and does not re-qualify the version.
+
+Run it with the script from a checkout that has the release tag, using Bash,
+a supported PHP version, Composer, Git, and tar. The script uses the checkout
+it belongs to, from any working directory, and the checkout must be owned by
+the current user, because the isolated clone reads no `safe.directory`
+setting. Pass the exact published version, the full qualified SHA, the retained
+RAV evidence file, the SHA-256 of the evidence that the Lead accepted, and a
+reference to the Lead's existing acceptance record (for example the URL of the
+GitHub comment that records it).
 
 ```bash
-bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha"
+bash scripts/ci/verify-published-artifact.sh "$version" "$qualified_sha" \
+    "$rav_evidence_file" "$accepted_evidence_sha256" "$acceptance_reference"
 ```
+
+## Input: retained RAV evidence and the recorded acceptance
+
+RAV writes the evidence when it is given a third argument (see
+[Release Artifact Verification](RELEASE_ARTIFACT_VERIFICATION.md)). It records
+the package, the exact target, the qualified SHA, the SHA-256 of the Git and
+Composer archives, the mechanical result of each component, and the SHA-256 of
+every file of each archive. Keep that file with the qualification record on
+GitHub, together with the Lead's acceptance of it.
+
+The Lead's acceptance is a judgment recorded in the ordinary work record
+(CI Workflow Standard §2.6). PAV does not read, parse, or judge it, and it cannot
+prove that the acceptance exists: a string given on the command line is not
+independent evidence. The two values taken from the record are the digest of the
+accepted evidence and a reference to the record. The command reads the evidence file once into its isolated work directory and
+uses that snapshot for every check, so the bytes whose digest equals the accepted
+digest are the bytes that are validated, matched to the Git archive, and compared
+with the installation; a change to the source path during the run does not move
+the run to other bytes. It checks that the snapshot is exactly that digest, is
+well formed, and names this package, version, and SHA; an empty reference or a malformed digest is refused.
+
+The command's `PASS` is therefore a mechanical result. Published Artifact
+Verification as a whole is PASS only when the Lead's existing acceptance of that
+evidence digest is recorded with the result; a missing or conflicting acceptance
+there means NOT PASS. Evidence that is missing, malformed, incomplete,
+duplicated, reordered, or inconsistent, evidence for another package, target, or
+SHA, a file that is not the accepted digest, and Git archive evidence that is
+not the content of the qualified SHA are all NOT PASS (`evidence`). The
+verification never substitutes evidence of another release or an archive it
+generates by itself.
+
+## What the command proves
 
 The command fails closed. It checks that tag `v<version>` points to the
 qualified SHA, then installs the exact version into a fresh Composer root:
@@ -25,21 +64,21 @@ qualified SHA, then installs the exact version into a fresh Composer root:
 - **Isolated reference.** The command clones the qualified SHA into a fresh
   checkout from an empty environment, with no system or global Git
   configuration, no system-wide gitattributes (`GIT_CONFIG_NOSYSTEM` and
-  `GIT_ATTR_NOSYSTEM`), and no template directory. It builds the reference
-  archive and the list of runtime files from that clone. Local configuration
-  of the calling checkout, such as `.git/info/attributes` or
-  `core.attributesFile`, a system gitattributes file, and a Git template
-  cannot drop files from the reference. Export rules committed in the tree
-  still apply. The calling checkout may be shallow.
+  `GIT_ATTR_NOSYSTEM`), and no template directory. The list of runtime files
+  and the Git archive that the retained evidence must match come from that clone.
+  Local configuration of the calling checkout cannot shape them. Export rules
+  committed in the tree still apply. The calling checkout may be shallow.
 - **Isolation.** Composer starts from an empty environment with its own
   temporary home, cache, and project root. Inherited variables such as
   `COMPOSER`, `COMPOSER_VENDOR_DIR`, `COMPOSER_AUTH`, and proxy settings cannot
   change the manifest, the install path, repository resolution, or the install
   mode. The root disables plugins and scripts, pins Packagist as the only
   repository, and sets `preferred-install` to `dist`.
-- **Recorded inputs.** The output records the Composer version and the
-  effective `preferred-install`, `vendor-dir`, and repository. The command
-  fails when it cannot record the Composer version.
+- **Recorded inputs.** The output records the Composer version, the effective
+  `preferred-install`, `vendor-dir`, and repository, the hash of the retained
+  evidence file, the accepted digest, and the acceptance reference. The command does not attribute a
+  failure to the channel when it cannot record the Composer version or read the
+  controlled configuration: the cause stays `undetermined`.
 - **Channel and mode.** The channel metadata for the exact version must expose
   a `dist` whose reference is the qualified SHA, and any exposed `source` must
   have the same reference. Every `dist` and `source` entry needs a non-empty
@@ -49,45 +88,83 @@ qualified SHA, then installs the exact version into a fresh Composer root:
   version, `dist`, and `source`. The install path in `installed.json` must
   resolve to the directory that the command compares. A source install,
   including one after a failed dist download, fails. This package has no
-  source-only decision record, so a channel without a `dist` also fails.
-- **Content.** The installed package must match the Git archive of the
-  qualified SHA file for file, in bytes and file type, so a symbolic link
-  cannot stand in for a file. File modes are not compared, because dist
+  source-only decision record and no source-only exception, so a channel
+  without a `dist` also fails.
+- **Content.** Every installed file must match its SHA-256 in the retained
+  evidence for the qualified **Composer archive**, no more and no less, so an
+  archive that PAV generates by itself cannot stand in for it. A symbolic link
+  or special file matches nothing. File modes are not compared, because dist
   extraction does not keep them reliably. The package must contain the
   required release-facing and consumer files, and bundle no `vendor`
   directory or `composer.lock`. Every file under `src` in the tag's tree must
   also be installed, so an export rule that drops runtime files from both the
   archive and the dist still fails.
-- **Qualification contract.** In the same isolated clone, the command runs
-  that SHA's own `scripts/ci/verify-release-artifact.sh`. Because the installed
-  files equal the archive of that SHA, the structural presentation contract the
-  release was qualified under applies to the installed README, CHANGELOG, and
-  SECURITY. A release is held to its own contract, not to the one in the
-  current checkout. `1.0.0-rc.3` predates the target argument, so its verifier
-  receives only the SHA. A tree without this verifier fails.
 
 Because the environment is empty, Composer downloads the GitHub dist without
 credentials. If the download is rate limited and Composer falls back to source,
 the command fails. Run it again later rather than passing a token through the
 environment.
 
-The command prints the evidence to keep: package, version, installation mode,
-install path, `dist` and `source` type, URL, and reference, the number of
-matching files, and the output of the qualification verifier.
+## Result and causes
 
-The structural contract is not a semantic review. Review the installed
-Composer metadata, README, CHANGELOG, SECURITY, LICENSE, Package Reference,
-usage guide, and examples for consistency with the exact version, with no
-earlier release presented as current and no false publication claim. Record
-the command output, the archive comparison, and any presentation differences. The Consumer
-Verification Harness checks runtime behavior separately.
+The command ends with `PASS`, or with `NOT PASS (<cause>)`. A cause is stated
+only when the evidence for it was checked first; the order is the evidence and the
+accepted digest, the content of the qualified SHA, and only then the channel.
+
+- `evidence`: the retained RAV input is missing, malformed, incomplete,
+  inconsistent, for another target, or not the digest the Lead accepted, the
+  acceptance inputs are missing or malformed, or the Git archive evidence is not the content of the
+  qualified SHA. An altered hash is a fault of the evidence, never proof that
+  published content changed.
+- `channel`: the evidence is valid and the qualified content is intact at its
+  source, but the channel did not serve exactly that content. Examples are
+  metadata that cannot be checked against it, a source fallback, a dist that
+  lacks a file or has an extra prohibited entry (a directory counts even when it
+  is empty), metadata that does not identify the qualified dist installation
+  (including one that names another reference), or installed bytes that differ
+  from the retained Composer archive hashes. A failing Composer call is never
+  classified `channel` from its output (see `undetermined`). Correct the channel and run PAV again, without a new release.
+- `undetermined`: the cause cannot be established here. Any failing `composer
+  show` or `composer require` is `undetermined`: its output is kept in the log
+  but is not read as evidence, because it cannot identify the request, the
+  version, or the reason (a message about another version, a missing local
+  executable, or a DNS failure read alike). The Lead may settle the cause in the
+  ordinary work record from evidence, without requalification. Other examples are a tag that
+  is missing or different in this checkout (a local reference that cannot show a
+  published fault), a solver, platform, or other local failure, a Composer failure
+  that says nothing about the channel, and a local tool or configuration failure.
+  The result stays NOT PASS. The command does not declare the version
+  unpublished and never moves a tag.
+
+This command never states that the published immutable content is faulty:
+channel metadata and a local tag cannot show that, and availability is not
+integrity. A published immutable content fault, if established independently
+with its own evidence, requires a new exact release under CI Workflow Standard
+§§2.6 and 2.7; it is not attributed to Publication State alone.
+
+The command prints the evidence to keep: package, version, installation mode,
+install path, `dist` and `source` type, URL, and reference, the Composer version,
+and the number of matching files.
+
+PAV does not repeat the semantic review. The Consumer Verification Harness
+checks runtime behavior separately, and a passing Harness does not make PAV
+pass. The Lead reads the complete raw release-facing files of both archives, not
+only README, SECURITY, and CHANGELOG, and records that acceptance.
 
 Run the deterministic regressions for this command locally with
 `bash scripts/ci/test-published-artifact-verification.sh`. Quality runs the
 same command. The test needs no network. Fixture `composer` and `git`
 commands on `PATH` stand in for the channel and for a system gitattributes
 file, and hand `composer archive` to the real Composer, which must be
-installed.
+installed. Its retained evidence comes from fixtures built by the test, not
+from a live release.
+
+## Historical results
+
+`1.0.0-rc.3` and `1.0.0-rc.2` were verified before this contract. Their
+recorded results below stay as they are. They are not RC.4 evidence, and this
+command does not accept them in place of retained RAV evidence for a new
+version.
 
 ## Recorded result for v1.0.0-rc.3
 

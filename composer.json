@@ -37,10 +37,11 @@
         "maatify/crypto": "^1.0",
         "maatify/exceptions": "^1.0",
         "maatify/shared-common": "^1.0",
-        "php": ">=8.4.27 <8.5.0 || >=8.5.12 <8.6.0"
+        "php": "^8.4"
     },
     "require-dev": {
         "composer/semver": "^3.4",
+        "league/commonmark": "^2.10.11",
         "php-cs-fixer/shim": "^3.95",
         "phpstan/phpstan": "^2.2",
         "phpunit/phpunit": "^12.5"
@@ -70,7 +71,7 @@
         "optimize-autoloader": true,
         "sort-packages": true,
         "platform": {
-            "php": "8.4.27"
+            "php": "8.4.0"
         },
         "policy": {
             "advisories": {
