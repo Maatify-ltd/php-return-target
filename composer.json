@@ -41,6 +41,7 @@
     },
     "require-dev": {
         "composer/semver": "^3.4",
+        "league/commonmark": "^2.10.11",
         "php-cs-fixer/shim": "^3.95",
         "phpstan/phpstan": "^2.2",
         "phpunit/phpunit": "^12.5"

@@ -74,7 +74,23 @@ expect_rejection 'configured release tag is missing or differs' "${historical_ch
 
 git init -q "$candidate"
 mkdir -p "$candidate/src" "$candidate/scripts/ci" "$candidate/docs/guides" "$candidate/examples"
-printf '%s\n' '{"name":"maatify/php-return-target","type":"library"}' > "$candidate/composer.json"
+# The changelog parser is a development tool bound to the candidate: its manifest declares the tools
+# exactly as this repository does, and the checkout holds a complete installation of them copied from
+# this repository's own (offline: no network is used by any check below).
+repo_root="$(cd "$script_dir/../.." && pwd -P)"
+[[ -f "$repo_root/vendor/autoload.php" ]] || {
+    echo 'Run composer install first: the release verification fixtures need the development tools.' >&2
+    exit 1
+}
+fixture_manifest() {
+    php -r '$dev = json_decode(file_get_contents($argv[1]), true)["require-dev"];
+        $keep = array_intersect_key($dev, array_flip(array_slice($argv, 3)));
+        echo json_encode(["name" => $argv[2], "type" => "library", "require-dev" => $keep], JSON_UNESCAPED_SLASHES), "\n";' \
+        "$repo_root/composer.json" maatify/php-return-target "$@"
+}
+fixture_manifest composer/semver league/commonmark > "$candidate/composer.json"
+cp -R "$repo_root/vendor" "$candidate/vendor"
+printf '/vendor/\n' >> "$candidate/.git/info/exclude"
 printf '<?php\n' > "$candidate/src/Fixture.php"
 cp "$script_dir/verify-release-artifact.sh" "$candidate/$verifier"
 cp "$script_dir/check-release-artifact-presentation.php" "$script_dir/release-evidence.php" "$candidate/scripts/ci/"
@@ -486,6 +502,23 @@ expect_accepted_presentation README.md 'Policy: Composer manifest link beside a 
 MARKDOWN
 
 
+# The parser is bound to the candidate: its exact manifest must declare it, the checkout must hold a
+# matching installation, and nothing may fall back to another vendor directory.
+git -C "$candidate" checkout -q "$candidate_sha" -- README.md CHANGELOG.md SECURITY.md composer.json src llms.txt
+declared_manifest="$(cat "$candidate/composer.json")"
+printf '{"name":"maatify/php-return-target","type":"library"}\n' > "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Candidate that does not declare the parser' -- composer.json
+expect_rejection 'does not declare league/commonmark' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+printf '%s\n' "$declared_manifest" | sed 's/"league\/commonmark":"[^"]*"/"league\/commonmark":"^3.0"/' > "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Candidate declaring another parser major' -- composer.json
+expect_rejection 'does not satisfy' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+git -C "$candidate" checkout -q "$candidate_sha" -- composer.json
+git -C "$candidate" commit -qm 'Candidate declaring the parser again' -- composer.json
+mv "$candidate/vendor" "$scratch/vendor-away"
+expect_rejection 'no installed development dependencies' "${candidate_check[@]}" "$candidate_sha"
+mv "$scratch/vendor-away" "$candidate/vendor"
+printf 'Rejected: a candidate without the declared parser, with another major, or without an installation\n'
+
 # Retained evidence: the identity of the candidate, the hashes of both archives, and the hash of
 # every file of each archive, written only when every mechanical check passed.
 evidence="$scratch/evidence"
@@ -623,6 +656,36 @@ raced_output="$(PATH="$race_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" 
     || { printf 'A file that appeared during the run was overwritten\n' >&2; exit 1; }
 printf 'Checked: a destination that appears during the run is not overwritten and not reported as written\n'
 
+# A write that fails part-way must not leave a short file at the destination or claim success. The
+# stand-in cat writes part of the evidence and fails; the destination must not exist afterwards, no
+# staging file may remain beside it, and a file that already exists there stays untouched.
+fail_bin="$scratch/fail-bin"
+mkdir -p "$fail_bin"
+real_cat="$(command -v cat)"
+cat > "$fail_bin/cat" <<FAILCAT
+#!/usr/bin/env bash
+if [[ \$# == 1 && "\$(basename "\$1")" == evidence ]]; then
+    head -c 10 "\$1"
+    exit 1
+fi
+exec "$real_cat" "\$@"
+FAILCAT
+chmod +x "$fail_bin/cat"
+partial_dir="$scratch/partial-dir"
+mkdir -p "$partial_dir"
+partial_output="$(PATH="$fail_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" "$partial_dir/evidence" 2>&1)" \
+    && { printf 'Expected a failure when the evidence write fails:\n%s\n' "$partial_output" >&2; exit 1; }
+[[ "$partial_output" == *'could not be written completely'* && "$partial_output" != *'evidence file written'* ]] \
+    || { printf 'Unexpected result for a failed write:\n%s\n' "$partial_output" >&2; exit 1; }
+[[ -z "$(ls -A "$partial_dir")" ]] || { printf 'A failed write left files behind: %s\n' "$(ls -A "$partial_dir")" >&2; exit 1; }
+printf 'Checked: a failed evidence write leaves neither a short destination nor a staging file\n'
+# The published file is exactly the verified evidence, and no staging file remains.
+published_dir="$scratch/published-dir"
+mkdir -p "$published_dir"
+"${candidate_check[@]}" "$candidate_sha" "$published_dir/evidence" > /dev/null
+[[ "$(ls -A "$published_dir")" == evidence ]] || { printf 'Unexpected files after publication: %s\n' "$(ls -A "$published_dir")" >&2; exit 1; }
+printf 'Checked: the evidence is published as one complete file with no staging leftovers\n'
+
 # The retained evidence is complete: the mechanical results and well-formed, consistent hashes.
 fresh="$scratch/fresh-evidence"
 "${candidate_check[@]}" "$candidate_sha" "$fresh" > /dev/null
@@ -685,6 +748,11 @@ changelog_case 'a literal fence inside a pre block hides nothing after it' accep
 changelog_case 'a multi-line setext paragraph is not the target section' reject "## [Unreleased]\n\nIntro line\n[$target]\n---\n"
 changelog_case 'a multi-line setext paragraph is not the Unreleased section' reject "Notes\n[Unreleased]\n---\n\n## [$target]\n"
 changelog_case 'a single-line setext heading still counts' accept "## [Unreleased]\n\n[$target]\n---\n"
+# R9: an h2 that is only mentioned (code span, escaped text, a comment) is not a heading, and one that
+# the parser identifies as raw HTML is.
+changelog_case 'a code span that mentions an h2 element is not a heading' accept "Use \`<h2>\` for sections.\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'escaped text that mentions an h2 element is not a heading' accept "Write \\\\<h2>x\\\\</h2> literally.\n\n## [Unreleased]\n\n## [$target]\n"
+changelog_case 'a comment that mentions an h2 element is not a heading' accept "<!-- <h2> -->\n\n## [Unreleased]\n\n## [$target]\n"
 changelog_case 'real headings after a commented example' accept "<!--\n## [9.9.9]\n-->\n## [Unreleased]\n\n## [$target]\n"
 changelog_case 'headings with legal closing hashes' accept "## [Unreleased] ##\n\n## [$target] ##\n"
 changelog_case 'a multi-line comment between the two headings' accept "## [Unreleased]\n\n<!--\n## [Other]\n-->\n\n## [$target]\n"

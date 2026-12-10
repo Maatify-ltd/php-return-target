@@ -79,8 +79,11 @@ for input in scripts/ci/verify-release-artifact.sh scripts/ci/check-release-arti
 done
 
 work="$(mktemp -d)"
+stage=''
 finish() {
     local status=$?
+    # Only the private staging file of this run is removed here; a destination is never touched.
+    [[ -z "$stage" ]] || rm -f -- "$stage"
     rm -rf "$work"
     printf '[release-artifact] target=%s sha=%s exit=%s\n' "$target" "$sha" "$status"
 }
@@ -98,12 +101,20 @@ env -i PATH="$PATH" HOME="$work/home" COMPOSER_HOME="$work/composer-home" COMPOS
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0=/dev/null \
     composer --no-plugins --no-scripts --no-interaction --working-dir="$work/source" archive --format=tar --dir="$work" --file=composer
 
+# The development tooling is declared by the candidate commit itself, not by the checkout's mutable
+# manifest: the checker reads this exact blob and binds its parser to it.
+git -C "$root" cat-file blob "$sha:composer.json" > "$work/candidate-composer.json" || {
+    echo "Candidate $sha has no composer.json." >&2
+    exit 1
+}
+
 check_presentation() {
     local format=$1 artifact=$2
     # The mechanical (A) facts only: the exact target, install, and lifecycle lines, and the real
     # undated target section of the changelog, read outside fenced code. Wording is the Lead's (B).
     php "$script_dir/check-release-artifact-presentation.php" \
-        "$artifact/README.md" "$artifact/SECURITY.md" "$artifact/CHANGELOG.md" "$target" "$format" ||
+        "$artifact/README.md" "$artifact/SECURITY.md" "$artifact/CHANGELOG.md" "$target" "$format" \
+        "$work/candidate-composer.json" ||
         return 1
 }
 
@@ -177,15 +188,28 @@ php "$script_dir/release-evidence.php" validate "$evidence" maatify/php-return-t
 printf '[release-artifact] evidence: target=%s sha=%s git-archive-sha256=%s composer-archive-sha256=%s\n' \
     "$target" "$sha" "$(file_hash "$work/git.tar")" "$(file_hash "$work/composer.tar")"
 if [[ -n "$evidence_file" ]]; then
-    # The destination was free at the start, but another process may have created it since. Creation
-    # is exclusive (noclobber), so an existing file is never overwritten, and a success is claimed
-    # only when the bytes that were kept hash to the evidence this run produced. A file that this
-    # command created and could not complete is removed; one it did not create is never touched.
+    # The evidence is completed and verified in a private staging file beside the destination, and only
+    # then published under its final name with an atomic no-clobber link. A write that fails part-way
+    # leaves a staging file that this command created and removes, never a short file at the final
+    # path; a destination that exists, or appears during the run, is never overwritten or removed.
     expected_hash="$(file_hash "$evidence")"
-    if ! ( set -o noclobber; cat "$evidence" > "$evidence_file" ) 2>/dev/null; then
-        echo "The evidence file $evidence_file could not be created without overwriting; nothing was written and there is no mechanical PASS." >&2
+    stage="$(dirname "$evidence_file")/.$(basename "$evidence_file").$$.partial"
+    if ! ( set -o noclobber; cat "$evidence" > "$stage" ) 2>/dev/null; then
+        rm -f -- "$stage"
+        stage=''
+        echo "The evidence file $evidence_file could not be written completely; nothing was published and there is no mechanical PASS." >&2
         exit 1
     fi
+    if [[ "$(file_hash "$stage")" != "$expected_hash" ]]; then
+        echo "The staged evidence for $evidence_file does not hold the evidence of this run; nothing was published and there is no mechanical PASS." >&2
+        exit 1
+    fi
+    if ! ln -- "$stage" "$evidence_file" 2>/dev/null; then
+        echo "The evidence file $evidence_file could not be created without overwriting; nothing was published and there is no mechanical PASS." >&2
+        exit 1
+    fi
+    rm -f -- "$stage"
+    stage=''
     if [[ "$(file_hash "$evidence_file")" != "$expected_hash" ]]; then
         rm -f -- "$evidence_file"
         echo "The evidence file $evidence_file does not hold the evidence of this run; it was removed and there is no mechanical PASS." >&2

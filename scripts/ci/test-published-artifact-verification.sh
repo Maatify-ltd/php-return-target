@@ -28,7 +28,15 @@ mkdir -p "$repo/scripts/ci" "$repo/docs/guides" "$repo/examples" "$repo/src"
 cp "$script_dir/verify-published-artifact.sh" "$script_dir/check-published-artifact-evidence.php" \
     "$script_dir/verify-release-artifact.sh" "$script_dir/check-release-artifact-presentation.php" \
     "$script_dir/release-evidence.php" "$repo/scripts/ci/"
-printf '{"name":"%s","type":"library"}\n' "$package" > "$repo/composer.json"
+# The release verifier binds its changelog parser to the candidate: declare the development tools as
+# this repository does and give the checkout a copy of its installation (offline, ignored by Git).
+repo_root="$(cd "$script_dir/../.." && pwd -P)"
+[[ -f "$repo_root/vendor/autoload.php" ]] || { echo 'Run composer install first: the fixtures need the development tools.' >&2; exit 1; }
+php -r '$dev = json_decode(file_get_contents($argv[1]), true)["require-dev"];
+    echo json_encode(["name" => $argv[2], "type" => "library", "require-dev" => array_intersect_key($dev, array_flip(["composer/semver", "league/commonmark"]))], JSON_UNESCAPED_SLASHES), "\n";' \
+    "$repo_root/composer.json" "$package" > "$repo/composer.json"
+cp -R "$repo_root/vendor" "$repo/vendor"
+printf '/vendor/\n' >> "$repo/.git/info/exclude"
 printf '<?php\n' > "$repo/src/Fixture.php"
 for file in LICENSE RETURN_TARGET_PACKAGE_REFERENCE.md docs/guides/USAGE_GUIDE.md examples/basic_usage.php llms.txt; do
     printf 'fixture %s\n' "$file" > "$repo/$file"
@@ -387,7 +395,8 @@ sha="$(release_with 'Fixture that bundles composer.lock' bundled_lock)"
 use_release "$sha"
 expect_failure 'Tag and dist bundle composer.lock' 'NOT PASS (evidence): the retained git archive evidence lists the prohibited path composer.lock' "$version" "$sha"
 
-bundled_vendor() { mkdir -p "$repo/vendor/acme"; printf 'x\n' > "$repo/vendor/acme/file.txt"; }
+# The fixture's own installation is ignored by Git; this one file is committed on purpose.
+bundled_vendor() { mkdir -p "$repo/vendor/acme"; printf 'x\n' > "$repo/vendor/acme/file.txt"; git -C "$repo" add -f vendor/acme/file.txt; }
 sha="$(release_with 'Fixture that bundles vendor' bundled_vendor)"
 use_release "$sha"
 expect_failure 'Tag and dist bundle vendor' 'NOT PASS (evidence): the retained git archive evidence lists the prohibited path vendor/acme/file.txt' "$version" "$sha"

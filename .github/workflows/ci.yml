@@ -138,6 +138,8 @@ jobs:
       - run: composer test:unit
       - run: composer test:system
       - run: composer check:examples
+      - name: Verify the release changelog check on the lowest dependency graph
+        run: bash scripts/ci/test-release-artifact-verification.sh
 
   consumer-verification:
     name: Consumer Verification

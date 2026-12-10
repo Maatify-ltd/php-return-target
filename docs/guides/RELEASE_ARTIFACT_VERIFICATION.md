@@ -20,11 +20,11 @@ and the candidate SHA from main. The result belongs to the candidate's own
 verification contract, so `scripts/ci/verify-release-artifact.sh`,
 `scripts/ci/check-release-artifact-presentation.php`, and
 `scripts/ci/release-evidence.php` in the checkout must be byte-identical to the
-copies in the candidate SHA, and the verifier must run as
-`scripts/ci/verify-release-artifact.sh` in that checkout, not as a copy or a
-link elsewhere. The file that Bash actually runs is the one whose bytes are
-compared with the candidate's verifier, so a saved copy with other bytes
-beside the canonical file is refused as well. The verifier fails before
+copies in the candidate SHA, and the verifier must run from the
+`scripts/ci` directory of that checkout. The guarantee is about the bytes that
+run: the file that Bash actually runs is compared with the candidate's
+verifier, so a copy elsewhere, or a saved copy with other bytes beside the
+canonical file, is refused. The verifier fails before
 building any archive when it runs from another place, or when any of these
 files differs or is missing from the candidate.
 
@@ -103,25 +103,29 @@ decide whether it was correctly kept or omitted; the Lead's review (`B`) does.
 When the heading is present anywhere, it must be the first level-2 heading and
 appear once: a copy after the target or between sections is not an omission and
 is rejected.
-The check reads the CHANGELOG block by block and takes heading text only from
-document-level blocks, so an example is neither counted nor rejected when it is in
-fenced code, an HTML comment (a line that opens with a comment, to the line that
-closes it, so text after the comment marker on those lines is hidden), a literal
-HTML block (a `pre`, `script`, `style`, or `textarea` element up to its closing
-tag, and a block-level element such as `div` or `details` up to the next blank
-line), a list item, or a block quote. An open HTML block takes priority over a
-fence marker inside it. A heading, list item, or block quote followed by a
-thematic break (`---`) is not a setext heading: only a paragraph is, and its
-whole text, every line, is the heading. An ATX heading may be indented by up to
-three spaces and may end with a closing sequence of hashes that follows a space
-or tab (`## [x] ##`), so `## [x]#` is the text `[x]#`, not the exact target.
-Another release section before the target, a dated or duplicated target heading,
-or a document whose only headings are fenced, commented, quoted, listed, or inside
-an HTML block has no valid section. A raw HTML `<h2>` element is a rendered
-heading that the check cannot read, so uniqueness and position cannot be proven:
-the check does not pass such a CHANGELOG. This is block recognition for the
-constructs a changelog uses, not a Markdown renderer. The Lead's review (`B`)
-reads the raw file for anything the check cannot place.
+The check reads the CHANGELOG with the maintained CommonMark parser
+(`league/commonmark`, Core only) and takes heading text only from the
+document-level level-2 headings of the parsed document. Text that is only
+mentioned is therefore neither counted nor rejected: fenced or indented code, a
+code span, escaped text, an HTML comment, a list item, or a block quote. A
+heading, list item, or block quote followed by a thematic break (`---`) is not a
+setext heading; a paragraph followed by `---` is, with its whole text. An ATX
+heading may end with a closing sequence of hashes that follows a space or tab
+(`## [x] ##`), so `## [x]#` is the text `[x]#`, not the exact target. Another
+release section before the target, a dated or duplicated target heading, or a
+document whose only headings are not document-level has no valid section. A raw
+HTML `<h2>` element, in an HTML block or as an inline tag that the parser
+identifies, is a rendered heading that the check cannot place, so uniqueness and
+position cannot be proven: the check does not pass such a CHANGELOG. The Lead's
+review (`B`) reads the raw file for anything the check cannot place.
+
+The parser is a development dependency of this repository and is not a runtime
+requirement of the package or of its consumers. Run `composer install` in the
+candidate checkout before the verifier. The verifier reads the dependency
+declaration from the candidate commit's own `composer.json`, requires the
+installed version in this checkout to satisfy it, and stops, with no mechanical
+PASS, when the declaration, the installation, or the version is missing or does
+not match. It prints the installed parser version and source reference.
 
 ### Retained evidence
 
@@ -130,9 +134,12 @@ target, the candidate SHA, the SHA-256 of the Git archive and the Composer
 archive, the mechanical result of each `A` component, and the SHA-256 of every
 file of each archive. Keep the file, or the CI log that printed it, with the
 qualification record, and name its SHA-256 in the Lead's acceptance record.
-The file is created exclusively: a path that exists, or appears while the
-verifier runs, is never overwritten, and success is reported only when the
-kept bytes hash to the evidence of that run. Published Artifact Verification
+The evidence is completed and verified in a private staging file beside the
+destination and then published under its final name without overwriting
+anything. A failed or partial write leaves no file at the destination, and the
+staging file is removed; a path that exists, or appears while the verifier runs,
+is never overwritten or removed. Success is reported only when the published
+bytes hash to the evidence of that run. Published Artifact Verification
 consumes the evidence together with that digest
 and fails closed on evidence that is malformed, incomplete,
 duplicated, reordered, internally inconsistent, or not the content of the

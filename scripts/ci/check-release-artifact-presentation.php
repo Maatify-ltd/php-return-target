@@ -7,30 +7,41 @@ declare(strict_types=1);
  * docs/guides/RELEASE_ARTIFACT_VERIFICATION.md: the exact lines that identify the target, the
  * install command, and the lifecycle marker, each present exactly once, and the real undated target
  * section of the changelog, first among its release sections (directly below `[Unreleased]` when
- * present). Matching is lexical, except that the changelog is read block by block for the real
- * document-level headings, so an example in fenced code, a comment, a literal HTML block, a list, or
- * a block quote is never mistaken for a heading. A construct it cannot place, such as a raw HTML
- * heading, does not yield A=PASS.
+ * present). README and SECURITY are matched lexically. The changelog is read with the maintained
+ * CommonMark parser (league/commonmark, Core only), a development tool bound to the candidate's own
+ * manifest and installation: the document-level level-2 headings are taken from the parsed
+ * document, so an example in code, escaped text, a comment, a list, or a block quote is never
+ * mistaken for a heading. Raw HTML that the parser itself identifies (an HTML block or an inline
+ * tag) is the only place an h2 element can hide from it: such a heading cannot be placed, so it does
+ * not yield A=PASS.
  * The checks interpret no prose and require no wording: whether a statement such as "unpublished"
  * is true, visible, correctly scoped, or competed with is the Lead's review (B) of the same archives.
  */
 
+use Composer\Semver\Semver;
+use League\CommonMark\Environment\Environment;
+use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
+use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Block\HtmlBlock;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Code;
+use League\CommonMark\Extension\CommonMark\Node\Inline\HtmlInline;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
+use League\CommonMark\Node\Block\Paragraph;
+use League\CommonMark\Node\Node;
+use League\CommonMark\Parser\MarkdownParser;
+
 $arguments = $argv ?? [];
-if (count($arguments) !== 6) {
-    fwrite(STDERR, "Usage: check-release-artifact-presentation.php <README.md> <SECURITY.md> <CHANGELOG.md> <target> <format>\n");
+if (count($arguments) !== 7) {
+    fwrite(STDERR, "Usage: check-release-artifact-presentation.php <README.md> <SECURITY.md> <CHANGELOG.md> <target> <format> <candidate-composer.json>\n");
     exit(2);
 }
-[, $readmePath, $securityPath, $changelogPath, $target, $format] = $arguments;
+[, $readmePath, $securityPath, $changelogPath, $target, $format, $manifestPath] = $arguments;
 $readme = file_get_contents($readmePath);
 $security = file_get_contents($securityPath);
 $changelog = file_get_contents($changelogPath);
 if ($readme === false || $security === false || $changelog === false) {
     exit(1);
 }
-
-// CommonMark HTML block starts of kind 6 (block-level tags) and kind 7 (one complete tag alone).
-const HTML_BLOCK_TAGS = '#^ {0,3}</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(\s|/?>|$)#i';
-const HTML_LONE_TAG = '#^ {0,3}(<[A-Za-z][A-Za-z0-9-]*(\s+[A-Za-z_:][A-Za-z0-9_.:-]*(\s*=\s*("[^"]*"|\'[^\']*\'|[^\s"\'=<>`]+))?)*\s*/?>|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$#';
 
 const STABLE_ABSENCE_LINE = 'No Stable release or Stable support line exists.';
 
@@ -78,204 +89,137 @@ function securityViolation(string $security, string $target): ?string
 }
 
 /**
- * Reads the changelog as blocks, in order, and lists the texts of the document-level level-2
- * headings that a renderer would show. Each line is first placed in its block context, and only
- * then is text taken from it:
- *  - fenced code, HTML comment blocks (a line that opens with a comment, to the line that closes it),
- *    and literal HTML blocks (CommonMark kinds 1, 6 and 7) are skipped whole;
- *  - list items and block quotes are containers: their content, including a heading-looking line,
- *    is not a document-level heading, and a thematic break after them is not a setext underline;
- *  - an ATX heading of any level, a thematic break, or a list item is not paragraph text, so only
- *    a paragraph can become a setext heading, with the whole paragraph as its text;
- *  - a level-2 ATX heading may be indented by up to three spaces and may end with a closing
- *    sequence of hashes that follows a space or tab.
- * A raw HTML `h2` element is a rendered release heading that this check cannot read, so uniqueness
- * and position cannot be proven: it is reported as unprovable, never skipped as a literal block.
- * This is block recognition for the constructs a changelog uses, not a Markdown renderer.
+ * Loads the changelog parser from this checkout's own Composer installation, after checking that the
+ * exact candidate manifest (the commit's composer.json, not the checkout's mutable copy) declares it
+ * and that the installed version satisfies that declaration. A missing, mismatched, or undeclared
+ * tool stops the check; nothing falls back to another vendor directory.
+ *
+ * @return array{version: string, source: string}
+ */
+function bindParser(string $root, string $manifestPath): array
+{
+    $stop = static function (string $reason): never {
+        fwrite(STDERR, "The changelog parser is not bound to the candidate: $reason; there is no mechanical PASS.\n");
+        exit(1);
+    };
+    $manifest = json_decode((string) @file_get_contents($manifestPath), true);
+    $development = is_array($manifest) ? ($manifest['require-dev'] ?? null) : null;
+    $constraint = is_array($development) ? ($development['league/commonmark'] ?? null) : null;
+    if (!is_string($constraint)) {
+        $stop('the candidate manifest does not declare league/commonmark in require-dev');
+    }
+    $installedFile = "$root/vendor/composer/installed.json";
+    if (!is_file("$root/vendor/autoload.php") || !is_file($installedFile)) {
+        $stop('this checkout has no installed development dependencies (run composer install in the candidate checkout)');
+    }
+    require_once "$root/vendor/autoload.php";
+    $installed = json_decode((string) file_get_contents($installedFile), true);
+    $package = null;
+    $entries = is_array($installed) ? ($installed['packages'] ?? null) : null;
+    foreach (is_array($entries) ? $entries : [] as $entry) {
+        if (is_array($entry) && ($entry['name'] ?? null) === 'league/commonmark') {
+            $package = $entry;
+        }
+    }
+    if ($package === null || !is_string($package['version'] ?? null)) {
+        $stop('league/commonmark is not installed');
+    }
+    $version = ltrim($package['version'], 'v');
+    if (!class_exists(Semver::class) || !Semver::satisfies($version, $constraint)) {
+        $stop("installed league/commonmark $version does not satisfy $constraint declared by the candidate");
+    }
+    if (!class_exists(MarkdownParser::class)) {
+        $stop('the parser cannot be loaded from this installation');
+    }
+    $source = $package['source'] ?? null;
+    $reference = is_array($source) ? ($source['reference'] ?? null) : null;
+
+    return ['version' => $version, 'source' => is_string($reference) ? $reference : 'unknown'];
+}
+
+/**
+ * Whether raw HTML that the parser identified contains an h2 start tag. This is not a search of the
+ * document text: code spans, escaped text, and comments never reach it.
+ */
+function htmlHasH2Element(string $html): bool
+{
+    return preg_match('#<h2[\s>/]#i', (string) preg_replace('/<!--.*?-->/s', '', $html)) === 1;
+}
+
+/**
+ * The plain text of a heading's inline content, as the document shows it: comments are not shown,
+ * and a link is kept with its brackets (a reference link) or its destination (an inline link), so
+ * the text is the exact heading and nothing is dropped.
+ */
+function inlineHeadingText(Node $node): string
+{
+    $text = '';
+    foreach ($node->children() as $child) {
+        if ($child instanceof Link) {
+            $label = inlineHeadingText($child);
+            $text .= $child->data->has('reference') ? "[$label]" : "[$label](" . $child->getUrl() . ')';
+        } elseif ($child instanceof HtmlInline) {
+            if (!str_starts_with($child->getLiteral(), '<!--')) {
+                $text .= $child->getLiteral();
+            }
+        } elseif ($child instanceof \League\CommonMark\Node\Inline\Text || $child instanceof Code) {
+            $text .= $child->getLiteral();
+        } else {
+            $text .= inlineHeadingText($child);
+        }
+    }
+
+    return $text;
+}
+
+/**
+ * Reads the changelog with the CommonMark parser and lists the texts of the document-level level-2
+ * headings. Headings inside lists, block quotes, code, and comments are not document-level. Raw
+ * HTML that the parser identifies, a block or the inline tags of a paragraph or heading, is parsed
+ * as HTML: an actual h2 element is a rendered heading that this check cannot place, so uniqueness
+ * and position cannot be proven and it is reported as unprovable.
  *
  * @return array{headings: list<string>, unprovable: ?string}
  */
 function changelogStructure(string $changelog): array
 {
+    $environment = new Environment([]);
+    $environment->addExtension(new CommonMarkCoreExtension());
+    $document = (new MarkdownParser($environment))->parse($changelog);
+
     $headings = [];
+    foreach ($document->children() as $block) {
+        if ($block instanceof Heading && $block->getLevel() === 2) {
+            $headings[] = trim(inlineHeadingText($block));
+        }
+    }
+
     $unprovable = null;
-    $fence = null;
-    $inComment = false;
-    $html = null;
-    $paragraph = '';
-    $container = null;
-    $afterBlank = true;
-    foreach (preg_split('/\R/', $changelog) ?: [] as $line) {
-        $line = str_replace("\t", '    ', $line);
-        $blank = trim($line) === '';
-        $indent = strlen($line) - strlen(ltrim($line, ' '));
-        if (!$inComment) {
-            if ($html === 'comment') {
-                if (str_contains($line, '-->')) {
-                    $html = null;
+    foreach ($document->iterator() as $node) {
+        $html = null;
+        if ($node instanceof HtmlBlock) {
+            $html = $node->getLiteral();
+        } elseif ($node instanceof Paragraph || $node instanceof Heading) {
+            // Inline tags in document order; every other inline is neutral text, so the tags keep
+            // the context a browser gives them, such as a text-only element that is still open.
+            $sequence = '';
+            $hasHtml = false;
+            foreach ($node->iterator() as $inline) {
+                if ($inline instanceof HtmlInline) {
+                    $sequence .= $inline->getLiteral();
+                    $hasHtml = true;
+                } elseif (!$inline->hasChildren()) {
+                    $sequence .= 'x';
                 }
-                continue;
             }
-            if ($html === 'closing-tag') {
-                if (preg_match('#</(pre|script|style|textarea)>#i', $line) === 1) {
-                    $html = null;
-                }
-                continue;
-            }
-            if ($html === 'blank-line') {
-                if ($blank) {
-                    $html = null;
-                    $afterBlank = true;
-                } elseif (preg_match('#<h2[\s>/]#i', $line) === 1) {
-                    $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot read';
-                }
-                continue;
-            }
-            if ($fence !== null) {
-                if (preg_match('/^ {0,3}(`{3,}|~{3,})\s*$/', $line, $match) === 1
-                    && $match[1][0] === $fence[0] && strlen($match[1]) >= strlen($fence)) {
-                    $fence = null;
-                }
-                continue;
-            }
-            // Container context: the content of a list item or block quote is not document-level.
-            if ($container !== null) {
-                if ($blank) {
-                    $afterBlank = true;
-                    $paragraph = '';
-                    continue;
-                }
-                if ($container['type'] === 'list' && $indent >= $container['indent']) {
-                    $afterBlank = false;
-                    continue;
-                }
-                if ($container['type'] === 'quote' && preg_match('/^ {0,3}>/', $line) === 1) {
-                    $afterBlank = false;
-                    continue;
-                }
-                if (!$afterBlank && !changelogBlockStart($line)) {
-                    continue; // lazy continuation of the container's paragraph
-                }
-                if ($container['type'] === 'list' && ($marker = changelogListMarker($line)) !== null) {
-                    $container = ['type' => 'list', 'indent' => $marker];
-                    $afterBlank = false;
-                    $paragraph = '';
-                    continue;
-                }
-                $container = null;
-            }
-            $afterBlank = false;
-            if (preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match) === 1) {
-                $fence = $match[1];
-                $paragraph = '';
-                continue;
-            }
-            if (preg_match('/^ {0,3}<!--/', $line) === 1) {
-                $html = str_contains(substr($line, strpos($line, '<!--') + 4), '-->') ? null : 'comment';
-                $paragraph = '';
-                continue;
-            }
-            if (preg_match('/^ {0,3}<(pre|script|style|textarea)(\s|>|$)/i', $line) === 1) {
-                $html = preg_match('#</(pre|script|style|textarea)>#i', $line) === 1 ? null : 'closing-tag';
-                $paragraph = '';
-                continue;
-            }
-            if (preg_match(HTML_BLOCK_TAGS, $line) === 1
-                || ($paragraph === '' && preg_match(HTML_LONE_TAG, $line) === 1)) {
-                if (preg_match('#<h2[\s>/]#i', $line) === 1) {
-                    $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot read';
-                }
-                $html = 'blank-line';
-                $paragraph = '';
-                continue;
-            }
-            if ($paragraph !== '' && preg_match('/^ {0,3}(=+|-+)[ \t]*$/', $line, $match) === 1) {
-                if ($match[1][0] === '-') {
-                    $headings[] = $paragraph;
-                }
-                $paragraph = '';
-                continue;
-            }
-            if (preg_match('/^ {0,3}([-*_])( *\1){2,} *$/', $line) === 1) {
-                $paragraph = '';
-                continue;
-            }
-            if (($marker = changelogListMarker($line)) !== null) {
-                $container = ['type' => 'list', 'indent' => $marker];
-                $paragraph = '';
-                continue;
-            }
-            if (preg_match('/^ {0,3}>/', $line) === 1) {
-                $container = ['type' => 'quote', 'indent' => 0];
-                $paragraph = '';
-                continue;
-            }
-            if ($paragraph === '' && $indent >= 4) {
-                continue; // indented code
-            }
+            $html = $hasHtml ? $sequence : null;
         }
-        // Remove inline HTML comment spans, which can open and close across lines.
-        $visible = '';
-        $offset = 0;
-        while ($offset < strlen($line)) {
-            if ($inComment) {
-                $end = strpos($line, '-->', $offset);
-                if ($end === false) {
-                    break;
-                }
-                $inComment = false;
-                $offset = $end + 3;
-                continue;
-            }
-            $start = strpos($line, '<!--', $offset);
-            if ($start === false) {
-                $visible .= substr($line, $offset);
-                break;
-            }
-            $visible .= substr($line, $offset, $start - $offset);
-            $inComment = true;
-            $offset = $start + 4;
-        }
-        if (preg_match('#<h2[\s>/]#i', $visible) === 1) {
-            $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot read';
-        }
-        if (preg_match('/^ {0,3}(#{1,6})(?=[ \t]|$)(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/', $visible, $match) === 1) {
-            if (strlen($match[1]) === 2) {
-                $headings[] = trim($match[2] ?? '');
-            }
-            $paragraph = '';
-        } elseif (trim($visible) === '') {
-            $paragraph = $inComment ? $paragraph : '';
-        } else {
-            $paragraph = $paragraph === '' ? trim($visible) : $paragraph . "\n" . trim($visible);
+        if ($html !== null && htmlHasH2Element($html)) {
+            $unprovable = 'a raw HTML h2 element is a rendered heading that this check cannot place';
         }
     }
 
     return ['headings' => $headings, 'unprovable' => $unprovable];
-}
-
-/**
- * Whether a line starts a block that cannot continue a paragraph lazily.
- */
-function changelogBlockStart(string $line): bool
-{
-    return preg_match('/^ {0,3}(#{1,6}(?=[ \t]|$)|`{3,}|~{3,}|>|<!--|([-*_])( *\2){2,} *$)/', $line) === 1
-        || changelogListMarker($line) !== null
-        || preg_match(HTML_BLOCK_TAGS, $line) === 1;
-}
-
-/**
- * The content column of a list item that starts on the line, or null when it starts none.
- */
-function changelogListMarker(string $line): ?int
-{
-    if (preg_match('/^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/', $line, $match) !== 1
-        || preg_match('/^ {0,3}([-*_])( *\1){2,} *$/', $line) === 1) {
-        return null;
-    }
-    $spaces = strlen($match[3]);
-
-    return strlen($match[1]) + strlen($match[2]) + ($spaces >= 1 && $spaces <= 4 ? $spaces : 1);
 }
 
 /**
@@ -312,6 +256,9 @@ function changelogViolation(string $changelog, string $target): ?string
 
     return null;
 }
+
+$parser = bindParser(dirname(__DIR__, 2), $manifestPath);
+printf("[release-artifact] %s archive changelog parser: league/commonmark %s (source %s)\n", $format, $parser['version'], $parser['source']);
 
 $violation = readmeViolation($readme, $target);
 if ($violation !== null) {
