@@ -19,7 +19,7 @@
 For `1.0.0-rc.4`:
 
 - `require.php` is `^8.4` and `config.platform.php` is `8.4.0`, the lowest concrete PHP version the constraint admits. The platform setting is a virtual minimum for dependency resolution, not a security certification or a support claim.
-- All other `composer.json` constraints, policy, plugin and stability settings are unchanged.
+- All other `composer.json` constraints, policy, plugin and stability settings are unchanged by this decision's change. The later `require-dev` addition of `league/commonmark` for release verification is approved separately by the Owner ([approval](https://github.com/Maatify-ltd/php-return-target/pull/33#issuecomment-7571728722)) and does not change this decision or its PHP scope.
 - Composer eligibility is not verified support. Support for a PHP minor is claimed only for minors that Stable CI qualifies. No PHP major above 8 is admitted.
 - Security qualification stays outside `require.php`. CI verifies the actual interpreter fail-closed against the pinned canonical floors (or official branch evidence where the pinned Standard has none) before package checks. A Host owns its own runtime enforcement.
 

@@ -113,10 +113,11 @@ setext heading; a paragraph followed by `---` is, with its whole text. An ATX
 heading may end with a closing sequence of hashes that follows a space or tab
 (`## [x] ##`), so `## [x]#` is the text `[x]#`, not the exact target. Another
 release section before the target, a dated or duplicated target heading, or a
-document whose only headings are not document-level has no valid section. A raw
-HTML `<h2>` element, in an HTML block or as an inline tag that the parser
-identifies, is a rendered heading that the check cannot place, so uniqueness and
-position cannot be proven: the check does not pass such a CHANGELOG. The Lead's
+document whose only headings are not document-level has no valid section. Raw
+HTML is checked only for an `<h2>` start tag in the HTML blocks and inline tags
+that the parser identifies, not analysed as HTML: such a heading cannot be placed,
+so uniqueness and position cannot be proven and the check does not pass that
+CHANGELOG. This is deliberately conservative. The Lead's
 review (`B`) reads the raw file for anything the check cannot place.
 
 The parser is a development dependency of this repository and is not a runtime
@@ -134,11 +135,13 @@ target, the candidate SHA, the SHA-256 of the Git archive and the Composer
 archive, the mechanical result of each `A` component, and the SHA-256 of every
 file of each archive. Keep the file, or the CI log that printed it, with the
 qualification record, and name its SHA-256 in the Lead's acceptance record.
-The evidence is completed and verified in a private staging file beside the
-destination and then published under its final name without overwriting
-anything. A failed or partial write leaves no file at the destination, and the
-staging file is removed; a path that exists, or appears while the verifier runs,
-is never overwritten or removed. Success is reported only when the published
+The evidence is completed and verified in a staging file that the run creates
+exclusively beside the destination, and then published under the exact final
+name without overwriting anything (a hard link made through PHP, which does not
+treat an existing directory as a place for the file). A failed or partial write
+leaves nothing at the destination. Only the run's own staging file is removed: a
+path that exists, is a directory, or appears while the verifier runs is left as
+it is, and the run is not a PASS. Success is reported only when the published
 bytes hash to the evidence of that run. Published Artifact Verification
 consumes the evidence together with that digest
 and fails closed on evidence that is malformed, incomplete,

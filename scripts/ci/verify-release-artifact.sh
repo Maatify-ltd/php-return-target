@@ -188,33 +188,31 @@ php "$script_dir/release-evidence.php" validate "$evidence" maatify/php-return-t
 printf '[release-artifact] evidence: target=%s sha=%s git-archive-sha256=%s composer-archive-sha256=%s\n' \
     "$target" "$sha" "$(file_hash "$work/git.tar")" "$(file_hash "$work/composer.tar")"
 if [[ -n "$evidence_file" ]]; then
-    # The evidence is completed and verified in a private staging file beside the destination, and only
-    # then published under its final name with an atomic no-clobber link. A write that fails part-way
-    # leaves a staging file that this command created and removes, never a short file at the final
-    # path; a destination that exists, or appears during the run, is never overwritten or removed.
+    # The evidence is completed and verified in a staging file that this run creates exclusively
+    # (mktemp) beside the destination, and only then published under the exact final name with
+    # link(2) through PHP, which never overwrites and never reads an existing directory as a place to
+    # put the file. Only the staging file is ever removed: a destination that exists, is a directory,
+    # or appears during the run is left as it is.
     expected_hash="$(file_hash "$evidence")"
-    stage="$(dirname "$evidence_file")/.$(basename "$evidence_file").$$.partial"
-    if ! ( set -o noclobber; cat "$evidence" > "$stage" ) 2>/dev/null; then
-        rm -f -- "$stage"
-        stage=''
+    stage="$(mktemp "$(dirname "$evidence_file")/.$(basename "$evidence_file").XXXXXX")" || {
+        echo "The evidence file $evidence_file could not be staged; nothing was published and there is no mechanical PASS." >&2
+        exit 1
+    }
+    chmod "$(printf '%03o' $((0666 & ~$(umask))))" "$stage"
+    if ! cat "$evidence" > "$stage" 2>/dev/null || [[ "$(file_hash "$stage")" != "$expected_hash" ]]; then
         echo "The evidence file $evidence_file could not be written completely; nothing was published and there is no mechanical PASS." >&2
         exit 1
     fi
-    if [[ "$(file_hash "$stage")" != "$expected_hash" ]]; then
-        echo "The staged evidence for $evidence_file does not hold the evidence of this run; nothing was published and there is no mechanical PASS." >&2
+    if ! php -r 'exit(@link($argv[1], $argv[2]) ? 0 : 1);' "$stage" "$evidence_file"; then
+        echo "The evidence file $evidence_file could not be created without overwriting; nothing was published and there is no mechanical PASS." >&2
         exit 1
     fi
-    if ! ln -- "$stage" "$evidence_file" 2>/dev/null; then
-        echo "The evidence file $evidence_file could not be created without overwriting; nothing was published and there is no mechanical PASS." >&2
+    if [[ "$(file_hash "$evidence_file")" != "$expected_hash" ]]; then
+        echo "The evidence file $evidence_file does not hold the evidence of this run; there is no mechanical PASS." >&2
         exit 1
     fi
     rm -f -- "$stage"
     stage=''
-    if [[ "$(file_hash "$evidence_file")" != "$expected_hash" ]]; then
-        rm -f -- "$evidence_file"
-        echo "The evidence file $evidence_file does not hold the evidence of this run; it was removed and there is no mechanical PASS." >&2
-        exit 1
-    fi
     printf '[release-artifact] evidence file written: %s (sha256 %s)\n' "$evidence_file" "$expected_hash"
 fi
 

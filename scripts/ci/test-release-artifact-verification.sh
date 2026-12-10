@@ -656,6 +656,27 @@ raced_output="$(PATH="$race_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" 
     || { printf 'A file that appeared during the run was overwritten\n' >&2; exit 1; }
 printf 'Checked: a destination that appears during the run is not overwritten and not reported as written\n'
 
+# A directory that appears at the destination during the run is not a place to put the file: nothing
+# is written inside it, nothing is reported as written, and it is left as it is.
+dir_race_bin="$scratch/dir-race-bin"
+mkdir -p "$dir_race_bin" "$scratch/dir-race-parent"
+cat > "$dir_race_bin/php" <<DIRRACE
+#!/usr/bin/env bash
+if [[ "\${2:-}" == validate && ! -e "$scratch/dir-race-parent/evidence" ]]; then
+    mkdir "$scratch/dir-race-parent/evidence"
+fi
+exec "$real_php" "\$@"
+DIRRACE
+chmod +x "$dir_race_bin/php"
+dir_output="$(PATH="$dir_race_bin:$PATH" "${candidate_check[@]}" "$candidate_sha" "$scratch/dir-race-parent/evidence" 2>&1)" \
+    && { printf 'Expected a refusal when a directory appears at the destination:\n%s\n' "$dir_output" >&2; exit 1; }
+[[ "$dir_output" == *'could not be created without overwriting'* && "$dir_output" != *'evidence file written'* ]] \
+    || { printf 'Unexpected result for a directory at the destination:\n%s\n' "$dir_output" >&2; exit 1; }
+[[ -d "$scratch/dir-race-parent/evidence" && -z "$(ls -A "$scratch/dir-race-parent/evidence")" \
+    && "$(ls -A "$scratch/dir-race-parent")" == evidence ]] \
+    || { printf 'A directory at the destination was written into or left staging files\n' >&2; exit 1; }
+printf 'Checked: a directory that appears at the destination is not written into and not reported as written\n'
+
 # A write that fails part-way must not leave a short file at the destination or claim success. The
 # stand-in cat writes part of the evidence and fails; the destination must not exist afterwards, no
 # staging file may remain beside it, and a file that already exists there stays untouched.
