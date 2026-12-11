@@ -41,8 +41,8 @@ Construct `HmacReturnTargetService` with `ReturnTargetConfig`, a Host-owned `Key
 Input → Public Call → Result → Boundary:
 
 1. **Input:** the Host receives an internal target and owns a key provider and clock.
-2. **Public Call:** construct `HmacReturnTargetService`, call `issue($target)`, then call `verify($token)`.
-3. **Result:** the public `VerifiedReturnTargetDTO` contains the exact original target and `expiresAt` from the injected clock.
+2. **Public Call:** construct `HmacReturnTargetService`, call `issue($target)`, then call `verify($token)`. Stop when `issue()` returns `null` (there is no token to transport), and use the result of `verify()` only when it is not `null`.
+3. **Result:** a non-null `VerifiedReturnTargetDTO` contains the exact original target and `expiresAt` from the injected clock; `null` is a normal rejection.
 4. **Boundary:** the Host decides whether and how to execute its redirect.
 
 The complete runnable construction is in [`examples/basic_usage.php`](../../examples/basic_usage.php). Its key material is explicitly example-only and must not be used in production.
@@ -52,7 +52,7 @@ The complete runnable construction is in [`examples/basic_usage.php`](../../exam
 Input → Public Call → Result → Boundary:
 
 1. **Input:** the Host supplies an optional `ReturnTargetRestrictionPolicyInterface`.
-2. **Public Call:** the service evaluates the policy after canonical validation during acceptance, issuance, and verification.
+2. **Public Call:** the service evaluates the policy only for a target that canonical validation accepted, during acceptance, issuance, and verification; a target that fails canonical validation is never passed to the policy.
 3. **Result:** a policy can reject a target or a previously issued token when current policy no longer allows it; it cannot make an unsafe target acceptable.
 4. **Boundary:** policy rules remain Host-owned, while canonical target and token rules remain package-owned.
 

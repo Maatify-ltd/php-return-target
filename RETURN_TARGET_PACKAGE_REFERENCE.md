@@ -8,14 +8,14 @@ This reference describes artifact target `1.0.0-rc.4` and the release state at i
 
 ## Public Runtime Contract
 
-- `Maatify\\ReturnTarget\\Service\\ReturnTargetServiceInterface` — `accepts(string): bool`, `issue(string): ?string`, and `verify(string): ?VerifiedReturnTargetDTO`.
-- `Maatify\\ReturnTarget\\Service\\HmacReturnTargetService` — canonical implementation.
-- `Maatify\\ReturnTarget\\Validation\\ReturnTargetRestrictionPolicyInterface` — optional restrict-only Host policy.
-- `Maatify\\ReturnTarget\\Config\\ReturnTargetConfig` — immutable validated audience and `1..3600` second TTL.
-- `Maatify\\ReturnTarget\\DTO\\VerifiedReturnTargetDTO` — readonly result with exactly `target` and `expiresAt`.
-- `Maatify\\ReturnTarget\\Exception\\ReturnTargetExceptionInterface` — package exception marker.
-- `Maatify\\ReturnTarget\\Exception\\InvalidReturnTargetConfigurationException` — invalid configuration.
-- `Maatify\\ReturnTarget\\Exception\\ReturnTargetCryptoConfigurationException` — classified canonical crypto/key configuration failure.
+- `Maatify\ReturnTarget\Service\ReturnTargetServiceInterface` — `accepts(string): bool`, `issue(string): ?string`, and `verify(string): ?VerifiedReturnTargetDTO`.
+- `Maatify\ReturnTarget\Service\HmacReturnTargetService` — canonical implementation.
+- `Maatify\ReturnTarget\Validation\ReturnTargetRestrictionPolicyInterface` — optional restrict-only Host policy.
+- `Maatify\ReturnTarget\Config\ReturnTargetConfig` — immutable validated audience and `1..3600` second TTL.
+- `Maatify\ReturnTarget\DTO\VerifiedReturnTargetDTO` — readonly result with exactly `target` and `expiresAt`.
+- `Maatify\ReturnTarget\Exception\ReturnTargetExceptionInterface` — package exception marker.
+- `Maatify\ReturnTarget\Exception\InvalidReturnTargetConfigurationException` — invalid configuration.
+- `Maatify\ReturnTarget\Exception\ReturnTargetCryptoConfigurationException` — classified canonical crypto/key configuration failure.
 
 ### Shared Service Behavioral Floor
 
@@ -31,7 +31,7 @@ currently accepted, non-expired `VerifiedReturnTargetDTO` or null for normal rej
 The guarantees below are canonical-only properties of `HmacReturnTargetService`, not
 additional requirements imposed on every Host implementation.
 
-The service constructor is `HmacReturnTargetService(ReturnTargetConfig, KeyProviderInterface, ClockInterface, ?ReturnTargetRestrictionPolicyInterface = null)`. `accepts()` validates the original target and invokes the optional policy exactly once with the single-percent-decoded inspection representation. `issue()` returns null for normal rejection, uses `ClockInterface::now()->getTimestamp()`, and signs the exact original representation. `verify()` passes the Clock timestamp to the internal codec, re-applies current validation and policy, rejects when `now >= exp`, and returns the exact recovered original representation.
+The service constructor is `HmacReturnTargetService(ReturnTargetConfig, KeyProviderInterface, ClockInterface, ?ReturnTargetRestrictionPolicyInterface = null)`. `accepts()` validates the original target and, only when canonical validation accepts it, invokes the optional policy exactly once with the single-percent-decoded inspection representation; a target that fails canonical validation is never passed to the policy, and a policy that does not allow the target makes the result a rejection. `issue()` returns null for normal rejection (canonical or policy), uses `ClockInterface::now()->getTimestamp()`, and signs the exact original representation. `verify()` passes the Clock timestamp to the internal codec, re-applies current validation and policy, rejects when `now >= exp`, and returns the exact recovered original representation.
 
 The validator rejects unsafe RFC 3986 target forms, original targets larger than 2048
 bytes, raw or decoded controls including DEL, raw whitespace, backslash, `#`, malformed
@@ -254,6 +254,11 @@ Host target
 
 `issue()` returns a token or `null`, and `verify()` returns a `VerifiedReturnTargetDTO`
 or `null`. `accepts()` returns `bool` for a check that issues no token.
+
+The Host checks each result before the next step. A `null` from `issue()` ends the flow:
+there is no token to transport. A `null` from `verify()` ends it before any use of a target:
+the Host acts only on a non-null `VerifiedReturnTargetDTO`, and a `null` is a normal rejection,
+never a fallback target.
 
 The Host constructs and supplies the public `KeyProviderInterface`, the `ClockInterface` implementation, and the optional `ReturnTargetRestrictionPolicyInterface`. The Host also owns key loading, HTTP, router, session, authentication, authorization, fallback destinations, and redirect execution. The canonical package implementation owns target validation and token verification; it never executes a redirect.
 
