@@ -96,7 +96,7 @@ Input → Public Call → Result → Boundary:
 
 1. **Input:** the Host holds several keys in its `KeyProviderInterface`, exactly one `ACTIVE`.
 2. **Public Call:** the Host rotates through the `maatify/crypto` API (`KeyRotationService::rotateTo()`); the service then signs new tokens with the new active key.
-3. **Result:** rotation does not by itself invalidate a token. A token issued before rotation still verifies as long as it remains otherwise valid (signature, audience, expiry, and current canonical and policy acceptance) and the provider still returns its key in a state the key policy allows to verify. `RETIRED` is not removal: a `RETIRED` key remains available to the provider. Once the provider no longer returns the key, verification returns `null`.
+3. **Result:** rotation does not by itself invalidate a token. A token issued before rotation still verifies as long as it remains otherwise valid (signature, audience, expiry, and current canonical and policy acceptance) and the provider still returns its key in a state the key policy allows to verify. `RETIRED` is not removal: a `RETIRED` key remains available to the provider. When the provider reports the key as simply not found, because the Host removed it, verification returns `null`. Other key-state or provider failures are not this case: inconsistent key state is a `ReturnTargetCryptoConfigurationException`, and an unclassified provider failure propagates (see the Package Reference).
 4. **Boundary:** key storage, rotation timing, and retirement are Host decisions. The package adds no rotation mechanism.
 
 [`examples/key_rotation.php`](../../examples/key_rotation.php) shows issue before and after rotation, a retired key, and a removed key.

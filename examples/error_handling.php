@@ -36,8 +36,9 @@ final class ErrorsExampleClock implements ClockInterface
 /**
  * Example Host collaborator whose key store is down.
  *
- * Every method throws the failure given to the constructor. The failure is not a package exception,
- * so the package cannot classify it and must let it propagate. This is not a real provider.
+ * Every method throws the plain `RuntimeException` given to the constructor, an unclassified
+ * infrastructure failure that the package does not map to a rejection or a package exception, so it
+ * propagates. This is not a real provider.
  */
 final class UnavailableKeyProvider implements KeyProviderInterface
 {
