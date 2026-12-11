@@ -75,7 +75,8 @@ if (! ($keys->active()->id() === 'v2')) {
     rotationFail('The new key is not active.');
 }
 
-// After rotation: v2 signs new tokens, and the token signed by v1 still verifies while v1 is kept.
+// After rotation: v2 signs new tokens. Rotation alone does not invalidate the v1 token: it is still
+// within its expiry and acceptance rules, and the provider still holds v1 in an allowed state.
 $tokenAfter = $service->issue('/orders/15');
 if (! ($tokenAfter !== null && $tokenAfter !== $tokenBefore)) {
     rotationFail('No new token was issued after rotation.');
@@ -87,7 +88,8 @@ if (! ($service->verify($tokenAfter)?->target === '/orders/15')) {
     rotationFail('The post-rotation token did not verify.');
 }
 
-// A RETIRED key still verifies tokens it signed. The Host decides when to retire it.
+// RETIRED is not removal: the provider still returns the v1 key, so the otherwise-valid v1 token verifies.
+// The Host decides when to retire or remove a key.
 $retiredKeys = new InMemoryKeyProvider([
     rotationKey('v1', $v1Material, KeyStatusEnum::RETIRED),
     rotationKey('v2', $v2Material, KeyStatusEnum::ACTIVE),
@@ -97,7 +99,7 @@ if ($afterRetire->verify($tokenBefore) === null) {
     rotationFail('A token from the retired key did not verify.');
 }
 
-// When the Host removes v1 from its provider, the old token is a normal rejection.
+// Once the Host removes v1 from its provider, the same token is a normal rejection.
 $v2Only = rotationService(new InMemoryKeyProvider([rotationKey('v2', $v2Material, KeyStatusEnum::ACTIVE)]), $clock);
 if ($v2Only->verify($tokenBefore) !== null) {
     rotationFail('A token from a removed key was verified.');
@@ -107,5 +109,5 @@ if ($v2Only->verify($tokenAfter) === null) {
 }
 
 echo "rotation: v1 -> v2, new tokens issued with v2\n";
-echo "rotation: token issued before rotation still verified while v1 was kept or retired\n";
-echo "rotation: token issued before rotation gave null once v1 was removed\n";
+echo "rotation: the otherwise-valid pre-rotation token verified while the provider still held v1 (INACTIVE, then RETIRED)\n";
+echo "rotation: the same token gave null once the provider no longer held v1\n";

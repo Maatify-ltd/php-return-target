@@ -95,8 +95,8 @@ Input → Public Call → Result → Boundary:
 Input → Public Call → Result → Boundary:
 
 1. **Input:** the Host holds several keys in its `KeyProviderInterface`, exactly one `ACTIVE`.
-2. **Public Call:** the Host rotates through the `maatify/crypto` API (`KeyRotationService::rotateTo()`); the service then signs new tokens with the new active key and verifies tokens signed by any key the provider still holds as `ACTIVE`, `INACTIVE`, or `RETIRED`.
-3. **Result:** a token issued before rotation verifies while its key is kept and returns `null` once the Host removes that key.
+2. **Public Call:** the Host rotates through the `maatify/crypto` API (`KeyRotationService::rotateTo()`); the service then signs new tokens with the new active key.
+3. **Result:** rotation does not by itself invalidate a token. A token issued before rotation still verifies as long as it remains otherwise valid (signature, audience, expiry, and current canonical and policy acceptance) and the provider still returns its key in a state the key policy allows to verify. `RETIRED` is not removal: a `RETIRED` key remains available to the provider. Once the provider no longer returns the key, verification returns `null`.
 4. **Boundary:** key storage, rotation timing, and retirement are Host decisions. The package adds no rotation mechanism.
 
 [`examples/key_rotation.php`](../../examples/key_rotation.php) shows issue before and after rotation, a retired key, and a removed key.
@@ -107,7 +107,7 @@ Input → Public Call → Result → Boundary:
 
 1. **Input:** a rejected target or token, an invalid configuration, an unusable key state, or a failure in a Host collaborator.
 2. **Public Call:** call the service as usual.
-3. **Result:** a normal rejection is `false` or `null`. `InvalidReturnTargetConfigurationException` and `ReturnTargetCryptoConfigurationException` are thrown, and both implement `ReturnTargetExceptionInterface`. Any other failure, such as an unavailable key store, propagates unchanged and is not turned into a rejection.
+3. **Result:** a normal rejection is `false` or `null`. `InvalidReturnTargetConfigurationException` and `ReturnTargetCryptoConfigurationException` are thrown, and both implement `ReturnTargetExceptionInterface`. An unclassified failure from an external collaborator, such as an unavailable key provider or a throwing Host policy, propagates and is not turned into a rejection.
 4. **Boundary:** the Host decides what to do with each; it must not catch everything and treat it as a rejection.
 
 [`examples/error_handling.php`](../../examples/error_handling.php) triggers each case and shows the difference.

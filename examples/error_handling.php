@@ -33,27 +33,34 @@ final class ErrorsExampleClock implements ClockInterface
     }
 }
 
-// A Host key provider whose storage is down. The package does not classify this failure.
+/**
+ * Example Host collaborator whose key store is down.
+ *
+ * Every method throws the failure given to the constructor. The failure is not a package exception,
+ * so the package cannot classify it and must let it propagate. This is not a real provider.
+ */
 final class UnavailableKeyProvider implements KeyProviderInterface
 {
+    public function __construct(private \RuntimeException $failure) {}
+
     public function all(): iterable
     {
-        throw new \RuntimeException('key store unavailable');
+        throw $this->failure;
     }
 
     public function active(): \Maatify\Crypto\KeyRotation\CryptoKeyInterface
     {
-        throw new \RuntimeException('key store unavailable');
+        throw $this->failure;
     }
 
     public function find(string $keyId): \Maatify\Crypto\KeyRotation\CryptoKeyInterface
     {
-        throw new \RuntimeException('key store unavailable');
+        throw $this->failure;
     }
 
     public function promote(string $keyId): void
     {
-        throw new \RuntimeException('key store unavailable');
+        throw $this->failure;
     }
 }
 
@@ -118,17 +125,21 @@ if (! ($caught === 2)) {
     errorsFail('The marker interface did not catch both package exceptions.');
 }
 
-// 5. A failure the package does not own propagates unchanged. It is never turned into a rejection.
-$unavailable = new HmacReturnTargetService($config, new UnavailableKeyProvider(), $clock);
-$token = $service->issue('/orders/15') ?? '';
+// 5. A failure the package does not classify propagates. It is never turned into a rejection.
+$token = $service->issue('/orders/15');
+if ($token === null) {
+    errorsFail('The orders target was not issued.');
+}
+$storeFailure = new \RuntimeException('key store unavailable');
+$unavailable = new HmacReturnTargetService($config, new UnavailableKeyProvider($storeFailure), $clock);
 try {
     $unavailable->verify($token);
     errorsFail('An unavailable key store was reported as a rejection.');
-} catch (ReturnTargetExceptionInterface $exception) {
+} catch (ReturnTargetExceptionInterface) {
     errorsFail('An unclassified failure was converted to a package exception.');
 } catch (\RuntimeException $exception) {
-    if (! ($exception->getMessage() === 'key store unavailable')) {
-        errorsFail('The original failure was changed.');
+    if ($exception !== $storeFailure) {
+        errorsFail('A different exception than the key store failure was thrown.');
     }
 }
 
@@ -136,4 +147,4 @@ echo "rejection: false and null values, no exception\n";
 echo 'configuration: ' . $configurationFailure . "\n";
 echo 'crypto configuration: ' . $cryptoFailure . "\n";
 echo "marker interface: ReturnTargetExceptionInterface caught both package exceptions\n";
-echo "propagation: the key store's RuntimeException passed through unchanged\n";
+echo "propagation: the key store's own RuntimeException reached the caller, not a package exception\n";

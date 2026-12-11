@@ -56,44 +56,58 @@ function validationService(string $audience, ValidationExampleClock $clock): Hma
 $clock = new ValidationExampleClock(1790000000);
 $service = validationService('example-only', $clock);
 
-// Acceptance and issuance agree: an accepted target issues a token, a rejected one does not.
+// Acceptance and issuance each have their own expectation for every target.
 $accepted = ['/orders/15', '/search?q=two%20words', '/search?q=a+b'];
 $rejected = ['https://example.test', '//example.test', '/p%20x?q=1', '/search?q=two words', 'orders/15'];
 foreach ($accepted as $target) {
-    if ($service->accepts($target) && $service->issue($target) === null) {
-        validationFail('Rejected an accepted target: ' . $target);
+    $isAccepted = $service->accepts($target);
+    $issued = $service->issue($target);
+    if (! $isAccepted) {
+        validationFail('accepts() rejected an accepted target: ' . $target);
+    }
+    if ($issued === null) {
+        validationFail('issue() returned null for an accepted target: ' . $target);
     }
 }
 foreach ($rejected as $target) {
-    if (! $service->accepts($target) && $service->issue($target) !== null) {
-        validationFail('Accepted a rejected target: ' . $target);
+    $isAccepted = $service->accepts($target);
+    $issued = $service->issue($target);
+    if ($isAccepted) {
+        validationFail('accepts() accepted a rejected target: ' . $target);
+    }
+    if ($issued !== null) {
+        validationFail('issue() returned a token for a rejected target: ' . $target);
     }
 }
 
 // The verified target is the exact original: an encoded space stays encoded and a plus stays a plus.
 foreach (['/search?q=two%20words', '/search?q=a+b'] as $target) {
-    $verified = $service->verify($service->issue($target) ?? '');
-    if (! ($verified !== null && $verified->target === $target)) {
+    $issued = $service->issue($target);
+    if ($issued === null) {
+        validationFail('No token was issued for: ' . $target);
+    }
+    $verified = $service->verify($issued);
+    if ($verified === null || $verified->target !== $target) {
         validationFail('The exact target was not preserved: ' . $target);
     }
 }
 
 // A token that is not a token is a normal rejection, not an exception.
-foreach (['', 'not-a-token', 'a.b.c.d'] as $malformed) {
+foreach (['', 'not-a-token'] as $malformed) {
     if ($service->verify($malformed) !== null) {
         validationFail('A malformed token was verified: ' . $malformed);
     }
 }
 
-// A token changed after issue is rejected.
-$token = $service->issue('/orders/15') ?? '';
-if (! ($token !== '')) {
+// A corrupted opaque value is a normal rejection. The example treats the token as opaque and does not read it.
+$token = $service->issue('/orders/15');
+if ($token === null) {
     validationFail('The orders target was not issued.');
 }
-[$version, $keyId, $payload, $signature] = explode('.', $token);
-$tampered = implode('.', [$version, $keyId, $payload, ($signature[0] === 'A' ? 'B' : 'A') . substr($signature, 1)]);
-if ($service->verify($tampered) !== null) {
-    validationFail('A tampered token was verified.');
+foreach ([substr($token, 0, -1), $token . 'x'] as $corrupted) {
+    if ($service->verify($corrupted) !== null) {
+        validationFail('A corrupted token was verified.');
+    }
 }
 
 // Expiry uses the fixed clock, with no sleep: valid before the TTL ends, rejected at it.
@@ -121,6 +135,6 @@ if ($sameAudience === null) {
 }
 
 echo "targets: accepted and rejected as expected, exact representation preserved\n";
-echo "tokens: malformed and tampered tokens gave null\n";
+echo "tokens: malformed and corrupted values gave null\n";
 echo "expiry: valid at expiresAt - 1, null at expiresAt\n";
 echo "audience: a token from another audience gave null\n";

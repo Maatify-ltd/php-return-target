@@ -32,7 +32,13 @@ final class PolicyExampleClock implements ClockInterface
     }
 }
 
-// The Host owns the rules. This policy can only narrow what the package already accepts.
+/**
+ * Example Host policy: only targets under /orders/ are allowed, and only while $ordersOpen is true.
+ *
+ * Setting $ordersOpen to false makes the policy reject every target, which also rejects tokens
+ * issued earlier. $seen records each inspection target the package passes to allows(), so the
+ * example can show what the policy receives; it is teaching state, not production logging.
+ */
 final class OrdersOnlyPolicy implements ReturnTargetRestrictionPolicyInterface
 {
     public bool $ordersOpen = true;
@@ -40,6 +46,7 @@ final class OrdersOnlyPolicy implements ReturnTargetRestrictionPolicyInterface
     /** @var list<string> */
     public array $seen = [];
 
+    /** Records the inspection target, then applies the Host rule. */
     public function allows(string $inspectionTarget): bool
     {
         $this->seen[] = $inspectionTarget;
@@ -48,12 +55,18 @@ final class OrdersOnlyPolicy implements ReturnTargetRestrictionPolicyInterface
     }
 }
 
-// A policy that allows everything: it still cannot widen canonical validation.
+/**
+ * Example Host policy that allows every target it is asked about.
+ *
+ * Used to show that a policy cannot widen canonical validation: a target that fails canonical
+ * validation never reaches allows(). $seen records what did reach it, for the example only.
+ */
 final class AllowEverythingPolicy implements ReturnTargetRestrictionPolicyInterface
 {
     /** @var list<string> */
     public array $seen = [];
 
+    /** Records the inspection target, then allows it. */
     public function allows(string $inspectionTarget): bool
     {
         $this->seen[] = $inspectionTarget;
