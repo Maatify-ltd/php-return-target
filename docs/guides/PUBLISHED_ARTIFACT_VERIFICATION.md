@@ -159,6 +159,37 @@ file, and hand `composer archive` to the real Composer, which must be
 installed. Its retained evidence comes from fixtures built by the test, not
 from a live release.
 
+## Recorded result for v1.0.0-rc.4
+
+`1.0.0-rc.4` was published on 2026-12-11. The GitHub Release
+[v1.0.0-rc.4](https://github.com/Maatify-ltd/php-return-target/releases/tag/v1.0.0-rc.4)
+was published at 03:34:58 UTC and its tag points to the qualified SHA
+`6eeefb0312d7c42534c249831352f7a788919228`. The Packagist metadata `time` of
+`2026-12-11T02:57:58+00:00` is the commit time, not the publication time.
+
+The command passed mechanically with exit 0 on PHP 8.5.13 and Composer 2.10.2:
+Composer installed `v1.0.0-rc.4` with `installation-source` `dist` from the
+GitHub ZIP at `6eeefb0312d7c42534c249831352f7a788919228`, the `source` reference
+was the same SHA, and all 91 installed files matched the qualified Composer
+archive. The retained RAV evidence has the SHA-256
+`992be0c5087d4cdea849688f7b323f1d683beeccb2b55ae54b181d872302eeca`, and the
+Lead's [recorded acceptance of that evidence](https://github.com/Maatify-ltd/php-return-target/pull/34#issuecomment-7608655322)
+is the acceptance reference. The first attempt reported `NOT PASS (undetermined)`
+because the tag was missing from the local checkout; it passed after a read-only
+fetch of the tag. See the
+[publication delivery](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7608900610)
+and the [evidence completion](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7608986073).
+
+The Consumer Verification Harness passed twice in two independent clean
+Composer roots on PHP 8.5.13. Each root installed `v1.0.0-rc.4` from Packagist
+with `installation-source` `dist` at the same SHA and ran the unmodified
+`verify.php` of the tag with the root's production autoloader.
+
+The Lead's [final acceptance](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7609139363)
+of the evidence digest and this result records Published Artifact Verification
+as PASS for `1.0.0-rc.4`, together with the published Consumer Verification
+Harness result of two passes.
+
 ## Historical results
 
 `1.0.0-rc.3` and `1.0.0-rc.2` were verified before this contract. Their

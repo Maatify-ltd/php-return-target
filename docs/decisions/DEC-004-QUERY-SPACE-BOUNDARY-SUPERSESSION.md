@@ -89,4 +89,4 @@ Supersession rather than amendment keeps the `DEC-003` historical text truthful:
 
 ## Decision Index Relationship
 
-This record is indexed under `Active Decisions` and supersedes `DEC-003`, which is indexed under `Superseded Decisions`. `DEC-001` and `DEC-002` remain unchanged and `ACTIVE`.
+This record supersedes DEC-003. At the time of this decision, DEC-001 and DEC-002 remained unchanged and ACTIVE. DEC-001 was subsequently superseded by DEC-005. See the [Decision Index](DECISIONS_INDEX.md) for current statuses and supersession relationships.

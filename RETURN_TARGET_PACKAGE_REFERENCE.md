@@ -4,7 +4,7 @@
 
 The package provides stateless signed internal return-target handling as a framework-agnostic Composer library.
 
-This reference describes artifact target `1.0.0-rc.4` and the release state at its qualification. At qualification, the target is unpublished, the published Release Candidate is [`v1.0.0-rc.3` on Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3), and no Stable release or Stable support line exists.
+This reference describes release `1.0.0-rc.4`, published as a Release Candidate on [Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.4). No Stable release or Stable support line exists.
 
 ## Public Runtime Contract
 
