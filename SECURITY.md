@@ -3,12 +3,19 @@
 [![Maatify PHP Return Target](https://img.shields.io/badge/Maatify-PHP%20Return%20Target-blue?style=for-the-badge)](https://github.com/Maatify-ltd/php-return-target)
 [![Maatify Ecosystem](https://img.shields.io/badge/Maatify-Ecosystem-9C27B0?style=for-the-badge)](https://github.com/Maatify-ltd)
 
-## Current Support State
+## Support State at Qualification
 
-[`1.0.0-rc.3` is the published Release Candidate on Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3). No Stable release or Stable support line exists.
+This section records the support state when this artifact was qualified, and
+it does not change after publication. For the current support state, see the
+[security policy on main](https://github.com/Maatify-ltd/php-return-target/blob/main/SECURITY.md).
 
-The published RC does not establish a supported Stable release line. This
-policy does not present `1.x` or `1.0` as a supported release line.
+Release artifact target: `1.0.0-rc.4` (Release Candidate).
+No Stable release or Stable support line exists.
+
+At qualification, `1.0.0-rc.4` is unpublished and
+[`1.0.0-rc.3`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3) is the published
+Release Candidate on Packagist. This policy does not present `1.x` or `1.0` as
+a supported release line.
 
 ## Reporting a Vulnerability
 

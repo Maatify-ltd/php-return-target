@@ -9,8 +9,8 @@
 </picture>
 
 [![Status](https://img.shields.io/badge/Status-Release%20Candidate-blue)](CHANGELOG.md)
-[![Version](https://img.shields.io/badge/Version-1.0.0--rc.3-blue)](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3)
-[![PHP](https://img.shields.io/badge/PHP-%3E%3D8.4.27%20%3C8.5.0%20%7C%7C%20%3E%3D8.5.12%20%3C8.6.0-8892BF)](composer.json)
+[![Version](https://img.shields.io/badge/Version-1.0.0--rc.4-blue)](CHANGELOG.md#100-rc4)
+[![PHP](https://img.shields.io/badge/PHP-%5E8.4-8892BF)](composer.json)
 [![License](https://img.shields.io/badge/License-Proprietary-green)](LICENSE)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%20Max-4E8CAE)](phpstan.neon)
 
@@ -18,12 +18,12 @@
 [![Monthly Downloads](https://img.shields.io/packagist/dm/maatify/php-return-target)](https://packagist.org/packages/maatify/php-return-target)
 [![Total Downloads](https://img.shields.io/packagist/dt/maatify/php-return-target)](https://packagist.org/packages/maatify/php-return-target)
 [![Maatify Ecosystem](https://img.shields.io/badge/Maatify-Ecosystem-blueviolet)](https://github.com/Maatify-ltd)
-[![Install](https://img.shields.io/badge/Install-1.0.0--rc.3%40RC-blue)](#installation)
+[![Install](https://img.shields.io/badge/Install-1.0.0--rc.4%40RC-blue)](#installation)
 
 [![Usage Guide](https://img.shields.io/badge/Usage%20Guide-current-blue)](docs/guides/USAGE_GUIDE.md)
 [![Examples](https://img.shields.io/badge/Examples-maintained-blue)](examples/)
 [![Package Reference](https://img.shields.io/badge/Package%20Reference-canonical-blue)](RETURN_TARGET_PACKAGE_REFERENCE.md)
-[![Changelog](https://img.shields.io/badge/Changelog-1.0.0--rc.3-blue)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-1.0.0--rc.4-blue)](CHANGELOG.md)
 [![Security Policy](https://img.shields.io/badge/Security%20Policy-current-blue)](SECURITY.md)
 [![Contributing Guide](https://img.shields.io/badge/Contributing%20Guide-current-blue)](CONTRIBUTING.md)
 
@@ -33,11 +33,11 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 
 ---
 
-## Status
+## Status at Qualification
 
-**Published Release Candidate — `1.0.0-rc.3`**
+**Release artifact target — `1.0.0-rc.4` (Release Candidate)**
 
-[`1.0.0-rc.3` is the published Release Candidate on Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3). No Stable release or Stable support line exists.
+This section records the release state when this artifact was qualified, and it does not change after publication. At qualification, `1.0.0-rc.4` is unpublished. At qualification, [`1.0.0-rc.3`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3) is the published Release Candidate on Packagist, and no Stable release or Stable support line exists. For the current release state, see [Packagist](https://packagist.org/packages/maatify/php-return-target) and the [README on main](https://github.com/Maatify-ltd/php-return-target/blob/main/README.md).
 
 ## Key Features
 
@@ -48,20 +48,25 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 
 ## Requirements
 
-- PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0` (CI covers PHP `8.4` and `8.5`)
+- PHP `^8.4` (Composer installation eligibility: PHP 8.4.0 and later within PHP 8, excluding PHP 9)
 - `ext-hash`
 - `ext-json`
+- `ext-openssl` and `ext-sodium`, required transitively through `maatify/crypto`
 - `maatify/crypto` `^1.0`
 - `maatify/exceptions` `^1.0`
 - `maatify/shared-common` `^1.0`
 
+Composer eligibility is not verified support, and it is not a security certification. This repository's CI exercises the Stable PHP `8.4`, `8.5`, and `8.6` interpreters that pass its security qualification, and nothing here claims support for other minors or a qualification of this release. Composer does not enforce PHP security patch levels, and this README states no patch floor. The Host chooses and operates a PHP release that carries current security fixes.
+
 ## Installation
 
-Install the published Release Candidate through Packagist:
+After publication, install this exact artifact through Packagist:
 
 ```shell
-composer require maatify/php-return-target:1.0.0-rc.3@RC
+composer require maatify/php-return-target:1.0.0-rc.4@RC
 ```
+
+For the published `rc.3` at qualification, see its [version-specific README](https://github.com/Maatify-ltd/php-return-target/blob/v1.0.0-rc.3/README.md).
 
 ## Quick Usage
 
@@ -105,21 +110,52 @@ Normal target, token, policy, or expiry rejection returns `false` or `null`. Inv
 
 ## Quality Status
 
-The repository defines local and CI gates for Composer validation, Composer 2.10 dependency policy audit, latest/lowest dependency resolution, PHP 8.4/8.5 tests, PHPStan max, formatting, syntax, whitespace, examples, Consumer Verification, and workflow lint. GitHub `Final Gate` is the stable aggregate CI check; the actual status for a commit is reported by its GitHub Actions run.
+The repository defines local and CI gates for Composer validation, Composer 2.10 dependency policy audit, latest/lowest dependency resolution, PHP 8.4/8.5/8.6 tests, PHPStan max, formatting, syntax, whitespace, examples, Consumer Verification, and workflow lint. GitHub `Final Gate` is the stable aggregate CI check; the actual status for a commit is reported by its GitHub Actions run.
 
 ## Development and Testing
 
-Before running the local checks, run `php scripts/ci/check-php-patch-floor.php 8.4`
-or pass `8.5` for PHP 8.5. The check prints the installed PHP version and
-enforces the CI patch floor for the selected minor.
+Before running the local checks, run `php scripts/ci/check-php-patch-floor.php <minor>`
+with the minor of your installed PHP (`8.4`, `8.5`, or `8.6`). The check prints
+the actual PHP version, the pinned security policy snapshot (Standard, version
+and adoption commit), the basis it relied on, and the outcome. It requires an
+unsuffixed Stable release at or above the pinned canonical floor for that
+minor. For a minor without a canonical floor it requires official php.net
+evidence for the exact actual patch, recorded for the pinned policy snapshot
+with its retrieval date, sources and security basis; a patch that the evidence
+does not list does not qualify by inference from a lower one. It reads the
+floors from the pinned PHP Runtime Security Standard and holds no floor table of
+its own. Run `php scripts/ci/check-php-patch-floor.php --self-test` to verify
+these rules with synthetic interpreter identities. Composer eligibility
+(`require.php`) is checked separately by `composer check:php-constraint`, which
+requires the constraint to be equivalent to the approved `^8.4`; its
+`--self-test` proves that mutated constraints are rejected.
 
-Latest-compatible local sequence:
+Latest-compatible local sequence, resolved against the actual interpreter. It
+changes `composer.json` (it unsets `config.platform.php`), so run it in a clean,
+disposable checkout, for example `git worktree add ../return-target-latest HEAD`,
+and remove that checkout afterwards. Do not run it in a working tree that holds
+changes you want to keep, and do not discard anything to undo it: delete the
+disposable checkout instead. CI keeps a copy of the original manifest and checks
+it, not the modified one, in the technical step. The original is copied to a unique temporary file, never next to the checkout, and an `EXIT` trap removes it whether the sequence passes or fails. The explicit `if … exit 1` stops the sequence, as the CI step does, when the `config.platform.php` override is still present after the unset; `set -eu` stops it at the first failing command.
 
-```text
+```bash
+# Run this as a script in the disposable checkout (for example: bash latest.sh), not by pasting it
+# into an interactive shell: `exit` and `set -e` would close or misbehave in that shell.
+set -eu
+original="$(mktemp)"
+trap 'rm -f "$original"' EXIT
 composer validate --strict
+cp composer.json "$original"
+composer config --unset platform.php
+if composer config platform.php >/dev/null 2>&1; then
+    echo 'A config.platform.php override remains; resolution would not use the actual interpreter.' >&2
+    exit 1
+fi
+echo "Effective config.platform: $(composer config platform)"
 composer update --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
-composer check:php-constraint
+php scripts/ci/check-php-constraint.php "$original"
+php scripts/ci/check-php-constraint.php --self-test
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
 composer check:whitespace
@@ -132,14 +168,20 @@ composer verify:consumer
 composer check:workflows
 ```
 
-Lowest-supported dependency sequence begins with:
+Lowest-supported dependency sequence, in another clean, disposable checkout. It
+resolves on the technical minimum platform `8.4.0` that `composer.json` already
+declares, so it needs no manifest change, and the real interpreter must be a
+qualified PHP 8.4 (`php scripts/ci/check-php-patch-floor.php 8.4`):
 
 ```text
+composer validate --strict
+composer config platform.php
 composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
 composer check-platform-reqs
 composer check:php-constraint
 composer audit --no-interaction --abandoned=fail
 composer check:syntax
+composer check:whitespace
 composer format:check
 composer analyse
 composer test:unit
@@ -147,7 +189,16 @@ composer test:system
 composer check:examples
 ```
 
-Restore latest-compatible dependencies and rerun the final applicable local sequence after the lowest check. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4` and `8.5`; its `Final Gate` aggregates `quality`, `tests`, `lowest`, `consumer-verification`, and `workflow-lint`.
+The effective platform that `composer config platform.php` prints must be
+`8.4.0`. `composer check-platform-reqs` checks the real interpreter, not the
+virtual platform. The Consumer Verification Harness performs two independent clean Composer consumer resolutions and removes generated consumer state after each run. CI tests PHP `8.4`, `8.5`, and `8.6`. Its `Final Gate` aggregates quality, tests,
+lowest-dependency resolution, consumer verification, workflow lint, and
+historical release artifact verification.
+
+On PHP 8.5, run `bash scripts/ci/test-per-cs-31-delta.sh` to check the composed
+formatter and supplemental verifier against the pipe syntax fixtures. See
+[Release Artifact Verification](docs/guides/RELEASE_ARTIFACT_VERIFICATION.md)
+for the local archive checks.
 
 ## License
 

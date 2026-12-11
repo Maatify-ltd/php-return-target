@@ -89,6 +89,11 @@ final class CanonicalReturnTargetValidator
     }
 
     /**
+     * Decodes percent escapes once. The first element is the decoded text. The second is the number
+     * of bytes of that decoded text that come from the raw path, that is, from the part of the
+     * original target before its first raw "?" (an escaped "%3F" is not a delimiter); it is not the
+     * length of the whole input and not an offset found by splitting the decoded text again.
+     *
      * @return array{0: string, 1: int}
      */
     private function decodeOnce(string $target): array

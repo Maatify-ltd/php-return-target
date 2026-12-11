@@ -6,6 +6,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      release_target:
+        description: Exact Release Candidate target for verification on main
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,10 +36,37 @@ jobs:
       - name: Verify PHP patch floor
         run: php scripts/ci/check-php-patch-floor.php 8.4
       - run: composer validate --strict
-      - run: composer update --no-interaction --prefer-dist --no-progress
+      - name: Preserve the original manifest for the technical checks
+        run: cp composer.json "$RUNNER_TEMP/composer.original.json"
+      - name: Resolve latest dependencies against the actual PHP platform
+        run: |
+          composer config --unset platform.php
+          if composer config platform.php >/dev/null 2>&1; then
+            echo 'The virtual platform is still set; resolution would not use the actual interpreter.' >&2
+            exit 1
+          fi
+          echo "Effective config.platform: $(composer config platform)"
+          composer update --no-interaction --prefer-dist --no-progress
+          composer show --platform php | grep -E '^versions'
       - run: composer check-platform-reqs
-      - run: composer check:php-constraint
-      - run: bash scripts/ci/verify-release-artifact.sh HEAD published
+      - name: Verify the original manifest technical boundary
+        run: |
+          php scripts/ci/check-php-constraint.php "$RUNNER_TEMP/composer.original.json"
+          php scripts/ci/check-php-constraint.php --self-test
+      - run: php scripts/ci/check-php-patch-floor.php --self-test
+      - run: bash scripts/ci/test-release-artifact-verification.sh
+      - run: bash scripts/ci/test-published-artifact-verification.sh
+      - name: Verify the selected RC archive on main
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_target != '' }}
+        env:
+          RELEASE_TARGET: ${{ inputs.release_target }}
+          CANDIDATE_REF: ${{ github.ref }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          test "$CANDIDATE_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          bash scripts/ci/verify-release-artifact.sh "$RELEASE_TARGET" "$CANDIDATE_SHA" "$RUNNER_TEMP/release-artifact-evidence.txt"
+          cat "$RUNNER_TEMP/release-artifact-evidence.txt"
       - run: composer audit --no-interaction --abandoned=fail
       - run: composer check:syntax
       - run: composer check:whitespace
@@ -49,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php-version: ['8.4', '8.5']
+        php-version: ['8.4', '8.5', '8.6']
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
@@ -60,10 +92,22 @@ jobs:
       - name: Verify PHP patch floor
         run: php scripts/ci/check-php-patch-floor.php "${{ matrix.php-version }}"
       - run: composer validate --strict
-      - run: composer update --no-interaction --prefer-dist --no-progress
+      - name: Resolve latest dependencies against the actual PHP platform
+        run: |
+          composer config --unset platform.php
+          if composer config platform.php >/dev/null 2>&1; then
+            echo 'The virtual platform is still set; resolution would not use the actual interpreter.' >&2
+            exit 1
+          fi
+          echo "Effective config.platform: $(composer config platform)"
+          composer update --no-interaction --prefer-dist --no-progress
+          composer show --platform php | grep -E '^versions'
       - run: composer check-platform-reqs
       - run: composer test:unit
       - run: composer test:system
+      - name: Verify composite pipe style coverage
+        if: ${{ matrix.php-version == '8.5' }}
+        run: bash scripts/ci/test-per-cs-31-delta.sh
 
   lowest:
     name: Lowest Dependencies
@@ -79,8 +123,14 @@ jobs:
       - name: Verify PHP patch floor
         run: php scripts/ci/check-php-patch-floor.php 8.4
       - run: composer validate --strict
-      - run: composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
+      - name: Resolve lowest dependencies at the technical minimum platform
+        run: |
+          test "$(composer config platform.php)" = 8.4.0
+          echo "Effective config.platform: $(composer config platform)"
+          composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
+          composer show --platform php | grep -E '^versions'
       - run: composer check-platform-reqs
+      - run: composer check:php-constraint
       - run: composer audit --no-interaction --abandoned=fail
       - run: composer check:syntax
       - run: composer format:check
@@ -88,6 +138,8 @@ jobs:
       - run: composer test:unit
       - run: composer test:system
       - run: composer check:examples
+      - name: Verify the release changelog check on the lowest dependency graph
+        run: bash scripts/ci/test-release-artifact-verification.sh
 
   consumer-verification:
     name: Consumer Verification
@@ -112,6 +164,36 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: scripts/ci/run-actionlint.sh
 
+  historical-release-artifact:
+    name: Historical Release Artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HISTORICAL_TARGET: 1.0.0-rc.3
+      HISTORICAL_TAG: refs/tags/v1.0.0-rc.3
+      HISTORICAL_QUALIFIED_SHA: 22100b0581600ee51c89f08f93aaf2662023d994
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.HISTORICAL_TAG }}
+          path: historical-release
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.4'
+          tools: composer:2.10.2
+          coverage: none
+      - name: Verify PHP patch floor
+        run: php scripts/ci/check-php-patch-floor.php 8.4
+      - name: Verify the historical archive using its qualification-era verifier
+        run: >-
+          bash scripts/ci/verify-historical-release-artifact.sh
+          historical-release "$HISTORICAL_TARGET" "$HISTORICAL_TAG" "$HISTORICAL_QUALIFIED_SHA"
+
   gate:
     name: Final Gate
     if: ${{ always() }}
@@ -123,10 +205,11 @@ jobs:
       - lowest
       - consumer-verification
       - workflow-lint
+      - historical-release-artifact
     steps:
       - name: Require every upstream job to succeed
-        if: ${{ needs.quality.result == 'success' && needs.tests.result == 'success' && needs.lowest.result == 'success' && needs.consumer-verification.result == 'success' && needs.workflow-lint.result == 'success' }}
+        if: ${{ needs.quality.result == 'success' && needs.tests.result == 'success' && needs.lowest.result == 'success' && needs.consumer-verification.result == 'success' && needs.workflow-lint.result == 'success' && needs.historical-release-artifact.result == 'success' }}
         run: echo 'All required CI jobs succeeded.'
       - name: Fail on failure, cancellation, or skip
-        if: ${{ needs.quality.result != 'success' || needs.tests.result != 'success' || needs.lowest.result != 'success' || needs.consumer-verification.result != 'success' || needs.workflow-lint.result != 'success' }}
+        if: ${{ needs.quality.result != 'success' || needs.tests.result != 'success' || needs.lowest.result != 'success' || needs.consumer-verification.result != 'success' || needs.workflow-lint.result != 'success' || needs.historical-release-artifact.result != 'success' }}
         run: exit 1

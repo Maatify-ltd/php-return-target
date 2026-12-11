@@ -4,18 +4,18 @@
 
 The package provides stateless signed internal return-target handling as a framework-agnostic Composer library.
 
-[`1.0.0-rc.3` is the published Release Candidate on Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3). No Stable release or Stable support line exists.
+This reference describes artifact target `1.0.0-rc.4` and the release state at its qualification. At qualification, the target is unpublished, the published Release Candidate is [`v1.0.0-rc.3` on Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.3), and no Stable release or Stable support line exists.
 
 ## Public Runtime Contract
 
-- `Maatify\\ReturnTarget\\Service\\ReturnTargetServiceInterface` — `accepts(string): bool`, `issue(string): ?string`, and `verify(string): ?VerifiedReturnTargetDTO`.
-- `Maatify\\ReturnTarget\\Service\\HmacReturnTargetService` — canonical implementation.
-- `Maatify\\ReturnTarget\\Validation\\ReturnTargetRestrictionPolicyInterface` — optional restrict-only Host policy.
-- `Maatify\\ReturnTarget\\Config\\ReturnTargetConfig` — immutable validated audience and `1..3600` second TTL.
-- `Maatify\\ReturnTarget\\DTO\\VerifiedReturnTargetDTO` — readonly result with exactly `target` and `expiresAt`.
-- `Maatify\\ReturnTarget\\Exception\\ReturnTargetExceptionInterface` — package exception marker.
-- `Maatify\\ReturnTarget\\Exception\\InvalidReturnTargetConfigurationException` — invalid configuration.
-- `Maatify\\ReturnTarget\\Exception\\ReturnTargetCryptoConfigurationException` — classified canonical crypto/key configuration failure.
+- `Maatify\ReturnTarget\Service\ReturnTargetServiceInterface` — `accepts(string): bool`, `issue(string): ?string`, and `verify(string): ?VerifiedReturnTargetDTO`.
+- `Maatify\ReturnTarget\Service\HmacReturnTargetService` — canonical implementation.
+- `Maatify\ReturnTarget\Validation\ReturnTargetRestrictionPolicyInterface` — optional restrict-only Host policy.
+- `Maatify\ReturnTarget\Config\ReturnTargetConfig` — immutable validated audience and `1..3600` second TTL.
+- `Maatify\ReturnTarget\DTO\VerifiedReturnTargetDTO` — readonly result with exactly `target` and `expiresAt`.
+- `Maatify\ReturnTarget\Exception\ReturnTargetExceptionInterface` — package exception marker.
+- `Maatify\ReturnTarget\Exception\InvalidReturnTargetConfigurationException` — invalid configuration.
+- `Maatify\ReturnTarget\Exception\ReturnTargetCryptoConfigurationException` — classified canonical crypto/key configuration failure.
 
 ### Shared Service Behavioral Floor
 
@@ -31,7 +31,7 @@ currently accepted, non-expired `VerifiedReturnTargetDTO` or null for normal rej
 The guarantees below are canonical-only properties of `HmacReturnTargetService`, not
 additional requirements imposed on every Host implementation.
 
-The service constructor is `HmacReturnTargetService(ReturnTargetConfig, KeyProviderInterface, ClockInterface, ?ReturnTargetRestrictionPolicyInterface = null)`. `accepts()` validates the original target and invokes the optional policy exactly once with the single-percent-decoded inspection representation. `issue()` returns null for normal rejection, uses `ClockInterface::now()->getTimestamp()`, and signs the exact original representation. `verify()` passes the Clock timestamp to the internal codec, re-applies current validation and policy, rejects when `now >= exp`, and returns the exact recovered original representation.
+The service constructor is `HmacReturnTargetService(ReturnTargetConfig, KeyProviderInterface, ClockInterface, ?ReturnTargetRestrictionPolicyInterface = null)`. `accepts()` validates the original target and, only when canonical validation accepts it, invokes the optional policy exactly once with the single-percent-decoded inspection representation; a target that fails canonical validation is never passed to the policy, and a policy that does not allow the target makes the result a rejection. `issue()` returns null for normal rejection (canonical or policy), uses `ClockInterface::now()->getTimestamp()`, and signs the exact original representation. `verify()` passes the Clock timestamp to the internal codec, re-applies current validation and policy, rejects when `now >= exp`, and returns the exact recovered original representation.
 
 The validator rejects unsafe RFC 3986 target forms, original targets larger than 2048
 bytes, raw or decoded controls including DEL, raw whitespace, backslash, `#`, malformed
@@ -71,8 +71,9 @@ package-owned mappings are `InvalidReturnTargetConfigurationException` to the
 `maatify/exceptions` `INVALID_ARGUMENT` contract and
 `ReturnTargetCryptoConfigurationException` to `MAATIFY_ERROR`. Classified codec
 failures remain governed by the codec contract; unknown failures are not blanket-wrapped
-or swallowed. The direct Runtime dependencies are PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0`, `ext-hash`, `ext-json`,
-`maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
+or swallowed. The direct Runtime dependencies are PHP `^8.4`, `ext-hash`, `ext-json`,
+`maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`
+(see Composer Ownership for what the PHP constraint does and does not claim).
 
 ## Public API Inventory
 
@@ -232,20 +233,32 @@ The `Adapter/`, `Config/`, `DTO/`, `Exception/`, `Service/`, and `Validation/` r
 
 Composer identity, requirements, dependencies, autoloading, configuration, stability, and distribution metadata are owned by `composer.json`.
 
-The current direct Runtime dependencies are PHP `>=8.4.27 <8.5.0 || >=8.5.12 <8.6.0`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`.
+The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`. `ext-openssl` and `ext-sodium` are required transitively through `maatify/crypto`.
+
+The PHP constraint states technical Composer eligibility only: it admits PHP 8.4.0 and later within PHP 8 and excludes PHP 9, with `config.platform.php` at `8.4.0` as the virtual minimum for dependency resolution ([DEC-007](docs/decisions/DEC-007-RC4-PHP-TECHNICAL-COMPATIBILITY.md)). It is not verified support, a security certification, or a patch floor. Which PHP minors this repository's CI exercises is a separate CI matter, and the security qualification of an interpreter is owned by the pinned PHP Runtime Security Standard and checked in CI, not by the Composer constraint. The Host owns the runtime it operates and its security patch level.
 
 ## Technical Consumer Workflow
 
 The canonical consumer workflow is:
 
 ```text
-Host input
+Host target
 → ReturnTargetServiceInterface / canonical HmacReturnTargetService
-→ canonical acceptance / optional Host restriction
-→ token issue or verify
+→ issue(target): canonical acceptance / optional Host restriction
+→ opaque token / normal null rejection
+→ Host-owned token transport
+→ verify(token): token checks, expiry, and current acceptance / optional Host restriction
 → VerifiedReturnTargetDTO / normal null rejection
 → Host-owned redirect decision and execution
 ```
+
+`issue()` returns a token or `null`, and `verify()` returns a `VerifiedReturnTargetDTO`
+or `null`. `accepts()` returns `bool` for a check that issues no token.
+
+The Host checks each result before the next step. A `null` from `issue()` ends the flow:
+there is no token to transport. A `null` from `verify()` ends it before any use of a target:
+the Host acts only on a non-null `VerifiedReturnTargetDTO`, and a `null` is a normal rejection,
+never a fallback target.
 
 The Host constructs and supplies the public `KeyProviderInterface`, the `ClockInterface` implementation, and the optional `ReturnTargetRestrictionPolicyInterface`. The Host also owns key loading, HTTP, router, session, authentication, authorization, fallback destinations, and redirect execution. The canonical package implementation owns target validation and token verification; it never executes a redirect.
 

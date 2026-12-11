@@ -605,22 +605,39 @@ final class PerCs31DeltaVerifier
      */
     private static function pipeBaseIndent(string $source, array $tokens, int $pipeIndex): string
     {
-        $firstPipe = $pipeIndex;
+        $start = $pipeIndex;
+        $depth = 0;
         for ($index = $pipeIndex - 1; $index >= 0; $index--) {
-            if (in_array($tokens[$index]['text'], [';', '{', '}'], true)) {
+            $token = $tokens[$index];
+            if (in_array($token['id'], [T_OPEN_TAG, T_OPEN_TAG_WITH_ECHO, T_CLOSE_TAG], true)) {
                 break;
             }
-            if ($tokens[$index]['text'] === '|>') {
-                $firstPipe = $index;
+            if (self::ignorable($token)) {
+                continue;
             }
+
+            // Only separators at the pipe's nesting level can delimit its chain.
+            if ($token['id'] === null && in_array($token['text'], [')', ']', '}'], true)) {
+                $depth++;
+            } elseif (
+                ($token['id'] === null && in_array($token['text'], ['(', '[', '{'], true))
+                || in_array($token['id'], [T_ATTRIBUTE, T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true)
+            ) {
+                if ($depth === 0) {
+                    break;
+                }
+                $depth--;
+            } elseif ($depth === 0 && ($token['id'] === null || $token['id'] === T_DOUBLE_ARROW)) {
+                $followsLabel = $token['text'] === ':' && $token['line'] < $tokens[$start]['line'];
+                if (in_array($token['text'], [';', ',', '=>'], true) || $followsLabel) {
+                    break;
+                }
+            }
+
+            $start = $index;
         }
 
-        $operand = self::previousMeaningful($tokens, $firstPipe - 1);
-        if ($operand === null) {
-            return '';
-        }
-
-        return self::leadingIndent($source, $tokens[$operand]['offset']);
+        return self::leadingIndent($source, $tokens[$start]['offset']);
     }
 
     private static function oneIndentDeeper(string $baseIndent): string
@@ -980,7 +997,9 @@ final class PerCs31DeltaVerifier
     {
         $lineStart = strrpos(substr($source, 0, $offset), "\n");
         $lineEnd = strpos($source, "\n", $offset);
-        $lineEnd ??= strlen($source);
+        if ($lineEnd === false) {
+            $lineEnd = strlen($source);
+        }
 
         return substr($source, $lineStart === false ? 0 : $lineStart + 1, $lineEnd - ($lineStart === false ? 0 : $lineStart + 1));
     }
@@ -1004,7 +1023,7 @@ final class PerCs31DeltaVerifier
     }
 }
 
-$paths = array_slice($argv, 1);
+$paths = array_slice($argv ?? [], 1);
 if ($paths === []) {
     $paths = ['.php-cs-fixer.dist.php', 'src', 'tests', 'scripts/ci'];
 }
