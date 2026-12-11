@@ -7,8 +7,7 @@ use Maatify\Crypto\KeyRotation\KeyStatusEnum;
 use Maatify\Crypto\KeyRotation\Providers\InMemoryKeyProvider;
 use Maatify\ReturnTarget\Config\ReturnTargetConfig;
 use Maatify\ReturnTarget\Service\HmacReturnTargetService;
-use Maatify\ReturnTarget\Validation\ReturnTargetRestrictionPolicyInterface;
-use Maatify\SharedCommon\Contracts\ClockInterface;
+use Maatify\SharedCommon\Infrastructure\SystemClock;
 
 $autoload = $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
 if (! is_file($autoload)) {
@@ -17,87 +16,68 @@ if (! is_file($autoload)) {
 }
 require $autoload;
 
-final class ExampleClock implements ClockInterface
-{
-    public function __construct(public int $timestamp) {}
+// The Host owns the keys. This key exists for this example only: never use it in production.
+$keyProvider = new InMemoryKeyProvider([
+    new CryptoKeyDTO(
+        'example-only-key',
+        'example-only-material-do-not-use-in-production',
+        KeyStatusEnum::ACTIVE,
+        new \DateTimeImmutable('@1'),
+    ),
+]);
 
-    public function now(): \DateTimeImmutable
-    {
-        return (new \DateTimeImmutable('@' . $this->timestamp))->setTimezone(new \DateTimeZone('UTC'));
-    }
+// The Host owns the clock. SystemClock reads real time; the other examples use a fixed clock.
+$clock = new SystemClock(new \DateTimeZone('UTC'));
 
-    public function getTimezone(): \DateTimeZone
-    {
-        return new \DateTimeZone('UTC');
-    }
-}
-
-final class ExampleRestrictionPolicy implements ReturnTargetRestrictionPolicyInterface
-{
-    public bool $allowsTarget = true;
-
-    public function allows(string $inspectionTarget): bool
-    {
-        return $this->allowsTarget && str_starts_with($inspectionTarget, '/orders/15');
-    }
-}
-
-function failExample(string $message): never
-{
-    fwrite(STDERR, $message . "\n");
-    exit(1);
-}
-
-function expectNull(mixed $value, string $message): void
-{
-    if ($value !== null) {
-        failExample($message);
-    }
-}
-
-$clock = new ExampleClock(1790000000);
-$policy = new ExampleRestrictionPolicy();
+// No restriction policy here: see restriction_policy.php.
 $service = new HmacReturnTargetService(
     new ReturnTargetConfig('example-only', 300),
-    new InMemoryKeyProvider([
-        new CryptoKeyDTO(
-            'example-only-key',
-            'example-only-material-do-not-use-in-production',
-            KeyStatusEnum::ACTIVE,
-            new \DateTimeImmutable('@1'),
-        ),
-    ]),
+    $keyProvider,
     $clock,
-    $policy,
 );
 
 $target = '/orders%2F15?tab=a%2Fb&q=two%20words';
-if (! $service->accepts($target)) {
-    failExample('Example accepted target was rejected.');
-}
+$issuedAt = $clock->now()->getTimestamp();
 
-if ($service->accepts('https://example.test')) {
-    failExample('Example unsafe target was accepted.');
-}
-
+// issue() returns an opaque token, or null when the target is rejected.
 $token = $service->issue($target);
-
 if ($token === null) {
-    failExample('Example target did not produce a token.');
+    fwrite(STDERR, "The accepted target did not produce a token.\n");
+    exit(1);
 }
 
+// verify() returns a VerifiedReturnTargetDTO, or null for a rejected token.
 $verified = $service->verify($token);
-if ($verified === null || $verified->target !== $target || $verified->expiresAt !== 1790000300) {
-    failExample('Example token did not preserve the exact target and expiry.');
+if ($verified === null) {
+    fwrite(STDERR, "The token was not verified.\n");
+    exit(1);
 }
 
-$policy->allowsTarget = false;
-if ($service->verify($token) !== null) {
-    failExample('Example current policy did not reject the token.');
+if ($verified->target !== $target) {
+    fwrite(STDERR, "The verified target is not the exact original target.\n");
+    exit(1);
 }
 
-$policy->allowsTarget = true;
-$clock->timestamp = 1790000300;
-expectNull($service->verify($token), 'Example expiry boundary did not reject the token.');
+// expiresAt comes from the clock at issue time plus the configured TTL (300 seconds).
+if ($verified->expiresAt < $issuedAt + 300 || $verified->expiresAt > $clock->now()->getTimestamp() + 300) {
+    fwrite(STDERR, "The expiry does not match the clock and TTL.\n");
+    exit(1);
+}
 
-echo json_encode(['target' => $target, 'expiresAt' => 1790000300], JSON_THROW_ON_ERROR) . "\n";
+// A rejected target is null: there is no token to transport and no fallback target.
+if ($service->issue('https://example.test') !== null) {
+    fwrite(STDERR, "An external target produced a token.\n");
+    exit(1);
+}
+
+// The DTO serializes itself; this is the package's own JSON, not a rebuilt shape.
+$json = json_encode($verified, JSON_THROW_ON_ERROR);
+$decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+if ($decoded !== ['target' => $target, 'expiresAt' => $verified->expiresAt]) {
+    fwrite(STDERR, "The DTO JSON is not the expected shape.\n");
+    exit(1);
+}
+
+echo 'issued: opaque token of ' . strlen($token) . " characters\n";
+echo 'verified: ' . $json . "\n";
+echo "rejected: https://example.test gave null\n";

@@ -30,11 +30,30 @@ Construct `HmacReturnTargetService` with `ReturnTargetConfig`, a Host-owned `Key
 
 | Capability | Walkthrough | Maintained example |
 | --- | --- | --- |
-| Public service construction and token issue/verify | [Basic workflow](#basic-workflow) | [`examples/basic_usage.php`](../../examples/basic_usage.php) |
-| Exact target and deterministic expiry | [Basic workflow](#basic-workflow) | [`examples/basic_usage.php`](../../examples/basic_usage.php) |
-| Restrict-only policy and current-policy rejection | [Policy workflow](#policy-workflow) | [`examples/basic_usage.php`](../../examples/basic_usage.php) |
-| Unsafe target and expiry rejection | [Rejection workflow](#rejection-workflow) | [`examples/basic_usage.php`](../../examples/basic_usage.php) |
-| Percent-encoded spaces in query values | [Query targets containing spaces](#query-targets-containing-spaces) | [Runnable example](../../examples/basic_usage.php) |
+| Public service construction and token issue/verify, `null` handling, DTO and its JSON | [Basic workflow](#basic-workflow) | [`examples/basic_usage.php`](../../examples/basic_usage.php) |
+| Restrict-only policy and current-policy rejection | [Policy workflow](#policy-workflow) | [`examples/restriction_policy.php`](../../examples/restriction_policy.php) |
+| Exact target, query-encoded space, unsafe target, malformed token, and expiry rejection | [Rejection workflow](#rejection-workflow) and [Query targets containing spaces](#query-targets-containing-spaces) | [`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) |
+| Audience isolation | [Rejection workflow](#rejection-workflow) | [`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) |
+| Key rotation owned by the Host | [Key rotation workflow](#key-rotation-workflow) | [`examples/key_rotation.php`](../../examples/key_rotation.php) |
+| Normal rejection versus exceptions | [Error handling workflow](#error-handling-workflow) | [`examples/error_handling.php`](../../examples/error_handling.php) |
+
+## Running the Examples
+
+Each example is a single file that uses only the public API and the Composer production autoload. It does not use tests, `autoload-dev`, or `src` internals, and it needs no other file.
+
+From a source checkout, after `composer install`, run all five (each stops at the first failure):
+
+```bash
+composer check:examples
+```
+
+With the package installed through Composer, run an example from the consumer project root and pass the autoload path:
+
+```bash
+php vendor/maatify/php-return-target/examples/basic_usage.php vendor/autoload.php
+```
+
+Replace `basic_usage.php` with `restriction_policy.php`, `validation_and_expiry.php`, `key_rotation.php`, or `error_handling.php` for the others. An example prints a few lines describing what it proved and exits `0`; on a failed expectation it prints the reason to stderr and exits `1`. Their key material is for the examples only and must never be used in production.
 
 ## Basic Workflow
 
@@ -45,7 +64,9 @@ Input → Public Call → Result → Boundary:
 3. **Result:** a non-null `VerifiedReturnTargetDTO` contains the exact original target and `expiresAt` from the injected clock; `null` is a normal rejection.
 4. **Boundary:** the Host decides whether and how to execute its redirect.
 
-The complete runnable construction is in [`examples/basic_usage.php`](../../examples/basic_usage.php). Its key material is explicitly example-only and must not be used in production.
+The complete runnable construction is in [`examples/basic_usage.php`](../../examples/basic_usage.php). It uses the shared `SystemClock`, issues and verifies a target, handles `null`, and prints the package's own JSON for the `VerifiedReturnTargetDTO`. Its key material is explicitly example-only and must not be used in production.
+
+`ReturnTargetServiceInterface` is the public substitution boundary. A Host that needs a different implementation implements that interface itself; the package does not provide one, and no example replaces the canonical service.
 
 ## Policy Workflow
 
@@ -56,7 +77,7 @@ Input → Public Call → Result → Boundary:
 3. **Result:** a policy can reject a target or a previously issued token when current policy no longer allows it; it cannot make an unsafe target acceptable.
 4. **Boundary:** policy rules remain Host-owned, while canonical target and token rules remain package-owned.
 
-The maintained runnable example demonstrates this workflow through the Public API. The external Consumer Verification Harness separately proves the same consumer boundary; it is verification evidence, not a consumer example.
+[`examples/restriction_policy.php`](../../examples/restriction_policy.php) demonstrates this workflow through the Public API: it rejects a target the Host has not allowed, rejects a previously issued token after the policy changes, shows the policy receives the single-decoded inspection form, and shows that a policy allowing everything still cannot make an unsafe target acceptable. The external Consumer Verification Harness separately proves the same consumer boundary; it is verification evidence, not a consumer example.
 
 ## Rejection Workflow
 
@@ -67,18 +88,35 @@ Input → Public Call → Result → Boundary:
 3. **Result:** normal rejection is `false` or `null`; configuration and classified crypto failures remain exceptional.
 4. **Boundary:** the Host must not treat a normal rejection as a fallback target; it chooses its own fallback or response behavior.
 
+[`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) shows these rejections with a fixed clock and no sleep: unsafe targets, a malformed or altered token, a token that is valid at `expiresAt - 1` and `null` at `expiresAt`, and a token from another audience.
+
+## Key Rotation Workflow
+
+Input → Public Call → Result → Boundary:
+
+1. **Input:** the Host holds several keys in its `KeyProviderInterface`, exactly one `ACTIVE`.
+2. **Public Call:** the Host rotates through the `maatify/crypto` API (`KeyRotationService::rotateTo()`); the service then signs new tokens with the new active key and verifies tokens signed by any key the provider still holds as `ACTIVE`, `INACTIVE`, or `RETIRED`.
+3. **Result:** a token issued before rotation verifies while its key is kept and returns `null` once the Host removes that key.
+4. **Boundary:** key storage, rotation timing, and retirement are Host decisions. The package adds no rotation mechanism.
+
+[`examples/key_rotation.php`](../../examples/key_rotation.php) shows issue before and after rotation, a retired key, and a removed key.
+
+## Error Handling Workflow
+
+Input → Public Call → Result → Boundary:
+
+1. **Input:** a rejected target or token, an invalid configuration, an unusable key state, or a failure in a Host collaborator.
+2. **Public Call:** call the service as usual.
+3. **Result:** a normal rejection is `false` or `null`. `InvalidReturnTargetConfigurationException` and `ReturnTargetCryptoConfigurationException` are thrown, and both implement `ReturnTargetExceptionInterface`. Any other failure, such as an unavailable key store, propagates unchanged and is not turned into a rejection.
+4. **Boundary:** the Host decides what to do with each; it must not catch everything and treat it as a rejection.
+
+[`examples/error_handling.php`](../../examples/error_handling.php) triggers each case and shows the difference.
+
 ## Query Targets Containing Spaces
 
 A target whose query contains a percent-encoded space, such as `/search?q=two%20words`, is accepted by the canonical service. The same encoded space in the path, such as `/p%20x?q=1`, and any raw space anywhere are rejected. A `+` stays a literal `+`. `verify()` returns the exact original representation (`/search?q=two%20words`); it is never rewritten to a decoded or `+` form. A restriction policy sees the single-decoded inspection form (`/search?q=two words`) once per evaluation. This behavior is available in `v1.0.0-rc.2`; the previous release `v1.0.0-rc.1` rejected such targets.
 
-The runnable example issues and verifies a target containing `q=two%20words`
-and checks that verification returns the exact encoded target. From a source
-checkout, run `composer check:examples`. With the package installed through
-Composer, run the example from the consumer project root:
-
-```bash
-php vendor/maatify/php-return-target/examples/basic_usage.php vendor/autoload.php
-```
+[`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) issues and verifies a target containing `q=two%20words` and checks that verification returns the exact encoded target. See [Running the Examples](#running-the-examples).
 
 ## Canonical Contract
 
@@ -86,4 +124,4 @@ The [Package Reference](../../RETURN_TARGET_PACKAGE_REFERENCE.md) is the canonic
 
 ## Development Verification
 
-The repository's Consumer Verification Harness uses a separate Composer root and clean-state runs to prove production autoload and external-consumer behavior. It is a verification gate and is not a substitute for the maintained example above.
+The repository's Consumer Verification Harness uses a separate Composer root and clean-state runs to prove production autoload and external-consumer behavior. It is a verification gate and is not a substitute for the maintained examples above.

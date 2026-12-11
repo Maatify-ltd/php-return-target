@@ -82,7 +82,7 @@ $token = $service->issue('/orders/15');
 $verified = $token === null ? null : $service->verify($token);
 ```
 
-The Host supplies the `KeyProviderInterface`, `ClockInterface`, and optional restrict-only policy. See the [Usage Guide](docs/guides/USAGE_GUIDE.md) and [maintained example](examples/basic_usage.php) for a complete runnable construction.
+The Host supplies the `KeyProviderInterface`, `ClockInterface`, and optional restrict-only policy. See the [Usage Guide](docs/guides/USAGE_GUIDE.md) and the [basic usage example](examples/basic_usage.php) for a complete runnable construction; the guide links one example for each capability.
 
 ## Public Runtime API
 
@@ -99,7 +99,7 @@ Normal target, token, policy, or expiry rejection returns `false` or `null`. Inv
 ## Documentation
 
 - [Usage Guide](docs/guides/USAGE_GUIDE.md) — consumer fit, boundaries, and workflows.
-- [Examples](examples/) — maintained Public API examples.
+- [Examples](examples/) — five runnable Public API examples, one per capability, mapped in the Usage Guide.
 - [Package Reference](RETURN_TARGET_PACKAGE_REFERENCE.md) — canonical public/runtime/behavioral contract.
 - [Changelog](CHANGELOG.md) — factual project history.
 - [Release artifact verification](docs/guides/RELEASE_ARTIFACT_VERIFICATION.md) — exact candidate archive checks.
