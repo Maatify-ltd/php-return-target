@@ -163,7 +163,7 @@ from a live release.
 
 `1.0.0-rc.4` was published on 2026-12-11. The GitHub Release
 [v1.0.0-rc.4](https://github.com/Maatify-ltd/php-return-target/releases/tag/v1.0.0-rc.4)
-was created at 03:34:58 UTC and its tag points to the qualified SHA
+was published at 03:34:58 UTC and its tag points to the qualified SHA
 `6eeefb0312d7c42534c249831352f7a788919228`. The Packagist metadata `time` of
 `2026-12-11T02:57:58+00:00` is the commit time, not the publication time.
 
@@ -185,9 +185,10 @@ Composer roots on PHP 8.5.13. Each root installed `v1.0.0-rc.4` from Packagist
 with `installation-source` `dist` at the same SHA and ran the unmodified
 `verify.php` of the tag with the root's production autoloader.
 
-Published Artifact Verification as a whole is PASS only when the Lead records the
-final acceptance of this result. That record was pending when this result was
-added, so this section does not state a final PASS.
+The Lead's [final acceptance](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7609139363)
+of the evidence digest and this result records Published Artifact Verification
+as PASS for `1.0.0-rc.4`, together with the published Consumer Verification
+Harness result of two passes.
 
 ## Historical results
 
