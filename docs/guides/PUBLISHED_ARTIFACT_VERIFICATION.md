@@ -161,6 +161,10 @@ from a live release.
 
 ## Recorded result for v1.0.0-rc.4
 
+This result belongs to the verification contract at the tag. The rc.4 archive
+contains development-governance assets, which later scripts prohibit, so repeat
+this check only with the scripts of the `v1.0.0-rc.4` tag.
+
 `1.0.0-rc.4` was published on 2026-12-11. The GitHub Release
 [v1.0.0-rc.4](https://github.com/Maatify-ltd/php-return-target/releases/tag/v1.0.0-rc.4)
 was published at 03:34:58 UTC and its tag points to the qualified SHA

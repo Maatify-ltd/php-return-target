@@ -58,8 +58,12 @@ runtime tree and the required files are regular files, never symbolic links,
 with the same bytes as the commit; the package name in `composer.json` and the
 absence of a committed `version`; prohibited entries, files or directories even
 when empty, anywhere in the archive (`vendor`, `composer.lock`, `.git`, `.idea`,
-`.env`, `.env.*`, `auth.json`, `*.pem`, `*.key`; one list serves the verifier,
-the retained evidence, and Published Artifact Verification); and the facts below. It runs the
+`.env`, `.env.*`, `auth.json`, `*.pem`, `*.key`, and the development-governance
+assets `.agents`, `.claude`, `AGENTS.md`, `CLAUDE.md`, and
+`php-engineering-standards`; one list serves the verifier,
+the retained evidence, and Published Artifact Verification); and the facts below.
+The committed `.gitattributes` keeps this repository's governance assets out of
+both archives, while they stay in Git. It runs the
 presentation checks on both archives before it decides, so each archive reports
 its own result. A symbolic link, special file, unreadable file, or a path that
 the line-oriented evidence cannot represent (such as one with a control

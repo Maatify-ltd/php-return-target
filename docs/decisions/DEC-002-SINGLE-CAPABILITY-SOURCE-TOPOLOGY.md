@@ -10,7 +10,7 @@
 - **Scope / Concern:** Package source topology
 - **Supersedes:** None
 - **Superseded By:** None
-- **Canonical Contract / Current Owner:** [RETURN_TARGET_PACKAGE_REFERENCE.md](../../RETURN_TARGET_PACKAGE_REFERENCE.md), [PACKAGE_BUILDING_STANDARD.md](../php-engineering-standards/standards/packages/PACKAGE_BUILDING_STANDARD.md) §5
+- **Canonical Contract / Current Owner:** [RETURN_TARGET_PACKAGE_REFERENCE.md](../../RETURN_TARGET_PACKAGE_REFERENCE.md), [PACKAGE_BUILDING_STANDARD.md](https://github.com/Maatify-ltd/php-return-target/blob/main/docs/php-engineering-standards/standards/packages/PACKAGE_BUILDING_STANDARD.md) §5
 
 ## Context
 

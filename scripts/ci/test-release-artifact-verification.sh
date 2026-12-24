@@ -805,14 +805,55 @@ printf 'Rejected: a path that the evidence cannot represent, with no evidence an
 git -C "$candidate" rm -q -- "$odd_name"
 git -C "$candidate" commit -qm 'Remove the odd file' -- "$odd_name"
 
+# Development-governance assets must not reach either archive. The candidate commits them, first with
+# no export rule, then with this repository's own .gitattributes.
+git -C "$candidate" checkout -q --detach "$candidate_sha"
+mkdir -p "$candidate/.agents/skills/fixture" "$candidate/docs/php-engineering-standards/standards"
+printf 'fixture\n' | tee "$candidate/.agents/skills/fixture/SKILL.md" "$candidate/AGENTS.md" \
+    "$candidate/docs/php-engineering-standards/STANDARDS_MANIFEST.md" \
+    > "$candidate/docs/php-engineering-standards/standards/FIXTURE_STANDARD.md"
+git -C "$candidate" add -- .agents AGENTS.md docs/php-engineering-standards
+git -C "$candidate" commit -qm 'Governance assets without an export rule'
+governance_output="$("${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" "$scratch/governance-evidence" 2>&1)" && {
+    printf 'Expected rejection of governance assets in the archive:\n%s\n' "$governance_output" >&2
+    exit 1
+}
+for expected in 'git archive has unexpected files' .agents/skills/fixture/SKILL.md AGENTS.md \
+    docs/php-engineering-standards/STANDARDS_MANIFEST.md docs/php-engineering-standards/standards/FIXTURE_STANDARD.md; do
+    [[ "$governance_output" == *"$expected"* ]] || { printf 'The rejection misses %s:\n%s\n' "$expected" "$governance_output" >&2; exit 1; }
+done
+[[ ! -e "$scratch/governance-evidence" ]] || { printf 'Evidence was written for shipped governance assets\n' >&2; exit 1; }
+printf 'Rejected: governance assets without an export rule\n'
+
+cp "$repo_root/.gitattributes" "$candidate/.gitattributes"
+git -C "$candidate" add -- .gitattributes
+git -C "$candidate" commit -qm 'Governance assets with the repository export rules'
+"${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)" "$scratch/governance-evidence" > /dev/null
+if grep -E '  (\.agents/|AGENTS\.md$|docs/php-engineering-standards/)' "$scratch/governance-evidence" >&2; then
+    printf 'The evidence lists governance assets\n' >&2
+    exit 1
+fi
+printf 'Accepted: the repository export rules keep governance assets out of both archives\n'
+
+# A Composer archive rule can bring back a file that the Git archive excludes, so the Composer archive
+# must be rejected on its own.
+php -r '$manifest = json_decode(file_get_contents($argv[1]), true);
+    $manifest["archive"] = ["exclude" => ["!/AGENTS.md"]];
+    file_put_contents($argv[1], json_encode($manifest, JSON_UNESCAPED_SLASHES) . "\n");' "$candidate/composer.json"
+git -C "$candidate" commit -qm 'Composer archive rule that restores AGENTS.md' -- composer.json
+expect_rejection $'composer archive has unexpected files:\nAGENTS.md' "${candidate_check[@]}" "$(git -C "$candidate" rev-parse HEAD)"
+
 # One prohibited-path list serves the verifier, the evidence, and the published check, including
 # directories that are empty.
 prohibited_root="$scratch/prohibited"
-mkdir -p "$prohibited_root/a/.git" "$prohibited_root/b/vendor" "$prohibited_root/c/.env.local" "$prohibited_root/ok/src"
+mkdir -p "$prohibited_root/a/.git" "$prohibited_root/b/vendor" "$prohibited_root/c/.env.local" "$prohibited_root/ok/src" \
+    "$prohibited_root/e/.agents" "$prohibited_root/f/.claude" "$prohibited_root/docs/php-engineering-standards" "$prohibited_root/ok/docs/guides"
 : > "$prohibited_root/d.pem"
+: > "$prohibited_root/AGENTS.md"
+: > "$prohibited_root/CLAUDE.md"
 : > "$prohibited_root/ok/src/file.php"
 prohibited_list="$(php "$script_dir/release-evidence.php" prohibited "$prohibited_root")"
-for expected in a/.git b/vendor c/.env.local d.pem; do
+for expected in a/.git b/vendor c/.env.local d.pem e/.agents f/.claude docs/php-engineering-standards AGENTS.md CLAUDE.md; do
     grep -qx "$expected" <<< "$prohibited_list" || { printf 'The prohibited list misses %s:\n%s\n' "$expected" "$prohibited_list" >&2; exit 1; }
 done
 ! grep -q '^ok' <<< "$prohibited_list" || { printf 'The prohibited list names an allowed path\n' >&2; exit 1; }

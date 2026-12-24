@@ -8,7 +8,7 @@
 - **Scope / Concern:** PHP interpreter technical compatibility declared by the package for `1.0.0-rc.4`
 - **Supersedes:** `DEC-006`
 - **Superseded By:** `DEC-008`
-- **Canonical Contract / Current Owner:** [composer.json](../../composer.json); security qualification is owned by the PHP Runtime Security Standard and [CI Workflow Standard §§6–7.1](../php-engineering-standards/standards/packages/CI_WORKFLOW_STANDARD.md)
+- **Canonical Contract / Current Owner:** [composer.json](../../composer.json); security qualification is owned by the PHP Runtime Security Standard and [CI Workflow Standard §§6–7.1](https://github.com/Maatify-ltd/php-return-target/blob/main/docs/php-engineering-standards/standards/packages/CI_WORKFLOW_STANDARD.md)
 
 ## Context
 

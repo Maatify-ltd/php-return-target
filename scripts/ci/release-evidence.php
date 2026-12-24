@@ -39,13 +39,16 @@ const MECHANICAL_OBLIGATIONS = [
 
 /**
  * Whether a path, or any directory on it, is prohibited from a release archive: dependency and
- * lock files, version control and editor state, and secret or key files. This single list serves
- * Release Artifact Verification, the retained evidence, and Published Artifact Verification.
+ * lock files, version control and editor state, secret or key files, and development-governance
+ * assets (agent instructions and Skills, and the pinned Standards with their Manifest). This single
+ * list serves Release Artifact Verification, the retained evidence, and Published Artifact
+ * Verification.
  */
 function prohibitedPath(string $path): bool
 {
     foreach (explode('/', $path) as $name) {
         if (in_array($name, ['vendor', 'composer.lock', '.git', '.idea', '.env', 'auth.json'], true)
+            || in_array($name, ['.agents', '.claude', 'AGENTS.md', 'CLAUDE.md', 'php-engineering-standards'], true)
             || str_starts_with($name, '.env.') || str_ends_with($name, '.pem') || str_ends_with($name, '.key')) {
             return true;
         }

@@ -401,6 +401,11 @@ sha="$(release_with 'Fixture that bundles vendor' bundled_vendor)"
 use_release "$sha"
 expect_failure 'Tag and dist bundle vendor' 'NOT PASS (evidence): the retained git archive evidence lists the prohibited path vendor/acme/file.txt' "$version" "$sha"
 
+governance_assets() { mkdir -p "$repo/.agents"; printf 'x\n' | tee "$repo/.agents/SKILL.md" > "$repo/AGENTS.md"; }
+sha="$(release_with 'Fixture that ships governance assets' governance_assets)"
+use_release "$sha"
+expect_failure 'Tag and dist ship governance assets' 'NOT PASS (evidence): the retained git archive evidence lists the prohibited path .agents/SKILL.md' "$version" "$sha"
+
 # A local replacement object must not stand in for the qualified commit: the tag still resolves to
 # the qualified SHA, but the archive must come from that commit's own tree. The isolated clone never
 # fetches replacement refs, so this case holds by the clone alone.
@@ -724,6 +729,13 @@ expect_failure 'Empty prohibited directory in the installed tree' 'NOT PASS (cha
 use_release "$base_sha"
 mkdir "$control/package/src/vendor"
 expect_failure 'Empty vendor directory below the installed package root' 'NOT PASS (channel): installed content differs from the qualified Composer archive: prohibited src/vendor' \
+    "$version" "$base_sha"
+
+# Governance assets that only the channel's dist carries are named as prohibited entries.
+use_release "$base_sha"
+mkdir -p "$control/package/docs/php-engineering-standards"
+printf 'x\n' > "$control/package/docs/php-engineering-standards/STANDARDS_MANIFEST.md"
+expect_failure 'Governance assets only in the installed dist' 'prohibited docs/php-engineering-standards/STANDARDS_MANIFEST.md' \
     "$version" "$base_sha"
 
 # A local tool failure is not a channel fault: it stays undetermined.

@@ -8,7 +8,7 @@
 - **Scope / Concern:** PHP interpreter technical compatibility declared by the package, and verification of the interpreter in its CI
 - **Supersedes:** `DEC-007`
 - **Superseded By:** None
-- **Canonical Contract / Current Owner:** [composer.json](../../composer.json); interpreter verification is owned by [CI Workflow Standard §7.1](../php-engineering-standards/standards/packages/CI_WORKFLOW_STANDARD.md)
+- **Canonical Contract / Current Owner:** [composer.json](../../composer.json); interpreter verification is owned by [CI Workflow Standard §7.1](https://github.com/Maatify-ltd/php-return-target/blob/main/docs/php-engineering-standards/standards/packages/CI_WORKFLOW_STANDARD.md)
 
 ## Context
 
