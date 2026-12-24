@@ -9,7 +9,7 @@
 </picture>
 
 [![Status](https://img.shields.io/badge/Status-Release%20Candidate-blue)](CHANGELOG.md)
-[![Version](https://img.shields.io/badge/Version-1.0.0--rc.5-blue)](CHANGELOG.md#100-rc5)
+[![Version](https://img.shields.io/badge/Version-1.0.0--rc.5-blue)](CHANGELOG.md#100-rc5---2026-12-24)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.4-8892BF)](composer.json)
 [![License](https://img.shields.io/badge/License-Proprietary-green)](LICENSE)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%20Max-4E8CAE)](phpstan.neon)
@@ -33,13 +33,13 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 
 ---
 
-## Status at Qualification
+## Release Status
 
-**Release artifact target — `1.0.0-rc.5` (Release Candidate)**
+**Current release — `1.0.0-rc.5` (Release Candidate)**
 
-This section records the release state when this artifact was qualified, and it does not change after publication. At qualification, `1.0.0-rc.5` is unpublished. At qualification, [`1.0.0-rc.4`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.4) is the published Release Candidate on Packagist, and no Stable release or Stable support line exists. For the current release state, see [Packagist](https://packagist.org/packages/maatify/php-return-target) and the [README on main](https://github.com/Maatify-ltd/php-return-target/blob/main/README.md).
+[`1.0.0-rc.5`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.5) is published on Packagist as a Release Candidate; see the [GitHub release](https://github.com/Maatify-ltd/php-return-target/releases/tag/v1.0.0-rc.5) and the [CHANGELOG](CHANGELOG.md#100-rc5---2026-12-24). No Stable release or Stable support line exists.
 
-This release has breaking changes for `1.0.0-rc.4` consumers. Read the [CHANGELOG](CHANGELOG.md#100-rc5) and the [migration note](docs/guides/USAGE_GUIDE.md#policy-workflow) before upgrading.
+This release has breaking changes for `1.0.0-rc.4` consumers. Read the [CHANGELOG](CHANGELOG.md#100-rc5---2026-12-24) and the [migration note](docs/guides/USAGE_GUIDE.md#policy-workflow) before upgrading.
 
 ## Key Features
 
@@ -62,13 +62,13 @@ Composer eligibility is not verified support, and it is not a security certifica
 
 ## Installation
 
-After publication, install this exact artifact through Packagist:
+Install the published Release Candidate through Packagist:
 
 ```shell
 composer require maatify/php-return-target:1.0.0-rc.5@RC
 ```
 
-For the published `rc.4` at qualification, see its [version-specific README](https://github.com/Maatify-ltd/php-return-target/blob/v1.0.0-rc.4/README.md).
+Earlier Release Candidates are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Quick Usage
 

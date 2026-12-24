@@ -159,6 +159,29 @@ file, and hand `composer archive` to the real Composer, which must be
 installed. Its retained evidence comes from fixtures built by the test, not
 from a live release.
 
+## Recorded result for v1.0.0-rc.5
+
+`1.0.0-rc.5` was published on 2026-12-24. The GitHub Release
+[v1.0.0-rc.5](https://github.com/Maatify-ltd/php-return-target/releases/tag/v1.0.0-rc.5)
+was published at 11:25:48 UTC and its tag points to the qualified SHA
+`0d05909cb724662ff82f6e5456d6d896c8e22d2e`. The Packagist metadata `time` of
+`2026-12-24T11:09:01+00:00` is the commit time, not the publication time.
+
+The command passed mechanically with exit 0 on PHP 8.5.13 and Composer 2.11.3:
+Composer installed `v1.0.0-rc.5` with `installation-source` `dist` from the
+GitHub ZIP at the qualified SHA, the `source` reference was the same SHA, and
+all 73 installed files matched the qualified Composer archive. The retained RAV
+evidence has the SHA-256
+`ffbec20c5711debc30c9192b0151875636e7ee8ab09de2848426529fbe6b0436`, and the
+Lead's [recorded acceptance of that evidence](https://github.com/Maatify-ltd/php-return-target/pull/40#issuecomment-8031227319)
+is the acceptance reference.
+
+The Consumer Verification Harness passed twice in two independent clean
+Composer roots on PHP 8.5.13. Each root installed `v1.0.0-rc.5` from Packagist
+with `installation-source` `dist` at the same SHA and ran the unmodified
+`verify.php` of the tag with the root's production autoloader. See the
+[publication delivery](https://github.com/Maatify-ltd/php-return-target/pull/40#issuecomment-8031325004).
+
 ## Recorded result for v1.0.0-rc.4
 
 This result belongs to the verification contract at the tag. The rc.4 archive
