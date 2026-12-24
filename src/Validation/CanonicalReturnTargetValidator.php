@@ -7,66 +7,52 @@ namespace Maatify\ReturnTarget\Validation;
 /**
  * @internal
  *
- * Validates canonical generic targets and returns a single-decoded inspection view.
+ * Validates canonical generic targets and returns the single-decoded path for inspection.
  *
- * The inspection view is never a replacement representation: callers retain and use
- * the original input for token payloads and public output. This package-internal
- * validator is not a Public API or Host extension point. Decoding is performed exactly
- * once, with plus signs preserved literally, for security inspection only. A decoded
- * U+0020 SPACE is accepted only when it originates from the query component; raw
- * whitespace and a decoded SPACE originating from the path are rejected.
+ * The path and the query are split on the first raw "?" and checked separately, so an
+ * escaped "%3F" stays path data. The path is decoded exactly once and must be safe in that
+ * decoded form. The query is data: it is never decoded for its consumer, and only escapes
+ * that stand for ASCII control characters are rejected in it. Neither view replaces the
+ * original input, which callers retain for token payloads and public output. This validator
+ * is not a Public API or Host extension point.
  */
 final class CanonicalReturnTargetValidator
 {
     private const int MAX_TARGET_BYTES = 2048;
 
     /**
-     * Returns the validated single-decoded inspection target, or null for rejection.
+     * Returns the validated single-decoded path of an accepted target, or null for rejection.
      */
-    public function inspect(string $target): ?string
+    public function inspectPath(string $target): ?string
     {
-        if (! $this->isRawValid($target)) {
+        if (strlen($target) > self::MAX_TARGET_BYTES) {
             return null;
         }
 
-        [$decoded, $decodedPathLength] = $this->decodeOnce($target);
-        if (! $this->isDecodedValid($decoded, $decodedPathLength)) {
+        $parts = explode('?', $target, 2);
+        $path = $parts[0];
+        $query = $parts[1] ?? '';
+
+        if (
+            ! $this->isSafePathStructure($path)
+            || ! $this->isRawComponentValid($path)
+            || ! $this->isRawComponentValid($query, isQuery: true)
+            || $this->hasEscapedControl($query)
+        ) {
             return null;
         }
 
-        return $decoded;
+        $decodedPath = rawurldecode($path);
+
+        return $this->isDecodedPathValid($decodedPath) ? $decodedPath : null;
     }
 
-    private function isRawValid(string $target): bool
-    {
-        if ($target === '' || strlen($target) > self::MAX_TARGET_BYTES || ! str_starts_with($target, '/') || str_starts_with($target, '//')) {
-            return false;
-        }
-
-        $questionPosition = strpos($target, '?');
-        $path = $questionPosition === false ? $target : substr($target, 0, $questionPosition);
-        $query = $questionPosition === false ? '' : substr($target, $questionPosition + 1);
-
-        if ($this->hasDotSegment($path) || ! $this->isRawComponentValid($path, allowSlash: true)) {
-            return false;
-        }
-
-        if ($questionPosition !== false && ! $this->isRawComponentValid($query, allowSlash: true, allowQuestionMark: true)) {
-            return false;
-        }
-
-        return true;
-    }
-
-    private function isRawComponentValid(string $component, bool $allowSlash, bool $allowQuestionMark = false): bool
+    private function isRawComponentValid(string $component, bool $isQuery = false): bool
     {
         for ($i = 0, $length = strlen($component); $i < $length; $i++) {
-            $byte = ord($component[$i]);
-            if ($byte < 0x20 || $byte === 0x20 || $byte === 0x7f || $component[$i] === '\\' || $component[$i] === '#') {
-                return false;
-            }
+            $character = $component[$i];
 
-            if ($component[$i] === '%') {
+            if ($character === '%') {
                 if ($i + 2 >= $length || ! $this->isHex($component[$i + 1]) || ! $this->isHex($component[$i + 2])) {
                     return false;
                 }
@@ -74,11 +60,12 @@ final class CanonicalReturnTargetValidator
                 continue;
             }
 
-            if ($this->isUnreserved($component[$i]) || $this->isSubDelimiter($component[$i]) || $component[$i] === ':' || $component[$i] === '@') {
+            if ($this->isUnreserved($character) || $this->isSubDelimiter($character) || str_contains(':@/', $character)) {
                 continue;
             }
 
-            if (($allowSlash && $component[$i] === '/') || ($allowQuestionMark && $component[$i] === '?')) {
+            // Browsers send "[" and "]" unescaped in a query, although RFC 3986 reserves them.
+            if ($isQuery && str_contains('?[]', $character)) {
                 continue;
             }
 
@@ -89,49 +76,27 @@ final class CanonicalReturnTargetValidator
     }
 
     /**
-     * Decodes percent escapes once. The first element is the decoded text. The second is the number
-     * of bytes of that decoded text that come from the raw path, that is, from the part of the
-     * original target before its first raw "?" (an escaped "%3F" is not a delimiter); it is not the
-     * length of the whole input and not an offset found by splitting the decoded text again.
-     *
-     * @return array{0: string, 1: int}
+     * Reports an escape for an ASCII control character or DEL. Every "%" of a component that
+     * passed raw validation starts an escape, so "%250A" is an escaped percent sign and data.
      */
-    private function decodeOnce(string $target): array
+    private function hasEscapedControl(string $component): bool
     {
-        $decoded = '';
-        $decodedPathLength = 0;
-        $questionPosition = strpos($target, '?');
-        for ($i = 0, $length = strlen($target); $i < $length; $i++) {
-            if ($target[$i] !== '%') {
-                $decoded .= $target[$i];
-                if ($questionPosition === false || $i < $questionPosition) {
-                    $decodedPathLength++;
-                }
-
-                continue;
-            }
-
-            $decoded .= chr($this->hexValue($target[$i + 1]) * 16 + $this->hexValue($target[$i + 2]));
-            if ($questionPosition === false || $i < $questionPosition) {
-                $decodedPathLength++;
-            }
-
-            $i += 2;
-        }
-
-        return [$decoded, $decodedPathLength];
+        return preg_match('/%(?:[01][0-9A-Fa-f]|7[Ff])/', $component) === 1;
     }
 
-    private function isDecodedValid(string $target, int $decodedPathLength): bool
+    private function isDecodedPathValid(string $path): bool
     {
-        if (! str_starts_with($target, '/') || str_starts_with($target, '//') || $this->hasDotSegment(substr($target, 0, $decodedPathLength))) {
+        if (! $this->isSafePathStructure($path)) {
             return false;
         }
 
-        for ($i = 0, $length = strlen($target); $i < $length; $i++) {
-            $byte = ord($target[$i]);
-            $isPathSpace = $byte === 0x20 && $i < $decodedPathLength;
-            if ($byte < 0x20 || $isPathSpace || $byte === 0x7f || $target[$i] === '\\' || $target[$i] === '#' || ($target[$i] === '%' && $i + 2 < $length && $this->isHex($target[$i + 1]) && $this->isHex($target[$i + 2]))) {
+        for ($i = 0, $length = strlen($path); $i < $length; $i++) {
+            $byte = ord($path[$i]);
+            if ($byte <= 0x20 || $byte === 0x7f || $path[$i] === '\\' || $path[$i] === '#') {
+                return false;
+            }
+
+            if ($path[$i] === '%' && $i + 2 < $length && $this->isHex($path[$i + 1]) && $this->isHex($path[$i + 2])) {
                 return false;
             }
         }
@@ -139,27 +104,27 @@ final class CanonicalReturnTargetValidator
         return true;
     }
 
-    private function hasDotSegment(string $path): bool
+    /**
+     * Requires an absolute path that exposes no authority and has no "." or ".." segment.
+     */
+    private function isSafePathStructure(string $path): bool
     {
+        if (! str_starts_with($path, '/') || str_starts_with($path, '//')) {
+            return false;
+        }
+
         foreach (explode('/', $path) as $segment) {
             if ($segment === '.' || $segment === '..') {
-                return true;
+                return false;
             }
         }
 
-        return false;
+        return true;
     }
 
     private function isHex(string $character): bool
     {
         return ($character >= '0' && $character <= '9') || ($character >= 'a' && $character <= 'f') || ($character >= 'A' && $character <= 'F');
-    }
-
-    private function hexValue(string $character): int
-    {
-        $byte = ord($character);
-
-        return $byte <= ord('9') ? $byte - ord('0') : ($byte <= ord('F') ? $byte - ord('A') + 10 : $byte - ord('a') + 10);
     }
 
     private function isUnreserved(string $character): bool

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Maatify\ReturnTarget\Tests\Unit\Config;
 
-use Maatify\Exceptions\Exception\Validation\InvalidArgumentMaatifyException;
+use Maatify\Exceptions\Exception\System\SystemMaatifyException;
 use Maatify\Exceptions\Enum\ErrorCodeEnum;
 use Maatify\ReturnTarget\Config\ReturnTargetConfig;
 use Maatify\ReturnTarget\Exception\InvalidReturnTargetConfigurationException;
@@ -73,7 +73,7 @@ final class ReturnTargetConfigTest extends TestCase
         $exception = new InvalidReturnTargetConfigurationException('invalid');
 
         self::assertInstanceOf(ReturnTargetExceptionInterface::class, $exception);
-        self::assertInstanceOf(InvalidArgumentMaatifyException::class, $exception);
-        self::assertSame(ErrorCodeEnum::INVALID_ARGUMENT, $exception->getErrorCode());
+        self::assertInstanceOf(SystemMaatifyException::class, $exception);
+        self::assertSame(ErrorCodeEnum::MAATIFY_ERROR, $exception->getErrorCode());
     }
 }

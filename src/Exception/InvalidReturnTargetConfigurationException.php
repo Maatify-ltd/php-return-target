@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace Maatify\ReturnTarget\Exception;
 
-use Maatify\Exceptions\Exception\Validation\InvalidArgumentMaatifyException;
+use Maatify\Exceptions\Contracts\ErrorCodeInterface;
+use Maatify\Exceptions\Enum\ErrorCodeEnum;
+use Maatify\Exceptions\Exception\System\SystemMaatifyException;
 
 /**
  * Reports a configuration value outside the canonical return-target bounds.
  *
- * Its package-owned constructor always exposes the INVALID_ARGUMENT error code
- * inherited from the validation exception hierarchy.
+ * The Host supplies this configuration, so the failure is a server fault and not invalid
+ * end-user input. Its package-owned constructor always exposes the MAATIFY_ERROR error code.
  */
-final class InvalidReturnTargetConfigurationException extends InvalidArgumentMaatifyException implements ReturnTargetExceptionInterface
+final class InvalidReturnTargetConfigurationException extends SystemMaatifyException implements ReturnTargetExceptionInterface
 {
     /**
      * Keeps the package-owned constructor intentionally narrow while preserving
@@ -24,5 +26,13 @@ final class InvalidReturnTargetConfigurationException extends InvalidArgumentMaa
         ?\Throwable $previous = null,
     ) {
         parent::__construct($message, $code, $previous);
+    }
+
+    /**
+     * Selects the stable package error code for configuration failures.
+     */
+    protected function defaultErrorCode(): ErrorCodeInterface
+    {
+        return ErrorCodeEnum::MAATIFY_ERROR;
     }
 }

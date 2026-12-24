@@ -4,7 +4,7 @@
 
 The package provides stateless signed internal return-target handling as a framework-agnostic Composer library.
 
-This reference describes release `1.0.0-rc.4`, published as a Release Candidate on [Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.4). No Stable release or Stable support line exists.
+This reference describes the current source, which has unreleased breaking changes after `1.0.0-rc.4` (see [`[Unreleased]`](CHANGELOG.md#unreleased)). The latest published release is `1.0.0-rc.4`, a Release Candidate on [Packagist](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.4); use [the reference at its tag](https://github.com/Maatify-ltd/php-return-target/blob/v1.0.0-rc.4/RETURN_TARGET_PACKAGE_REFERENCE.md) for that release. No Stable release or Stable support line exists.
 
 ## Public Runtime Contract
 
@@ -31,45 +31,38 @@ currently accepted, non-expired `VerifiedReturnTargetDTO` or null for normal rej
 The guarantees below are canonical-only properties of `HmacReturnTargetService`, not
 additional requirements imposed on every Host implementation.
 
-The service constructor is `HmacReturnTargetService(ReturnTargetConfig, KeyProviderInterface, ClockInterface, ?ReturnTargetRestrictionPolicyInterface = null)`. `accepts()` validates the original target and, only when canonical validation accepts it, invokes the optional policy exactly once with the single-percent-decoded inspection representation; a target that fails canonical validation is never passed to the policy, and a policy that does not allow the target makes the result a rejection. `issue()` returns null for normal rejection (canonical or policy), uses `ClockInterface::now()->getTimestamp()`, and signs the exact original representation. `verify()` passes the Clock timestamp to the internal codec, re-applies current validation and policy, rejects when `now >= exp`, and returns the exact recovered original representation.
+The service constructor is `HmacReturnTargetService(ReturnTargetConfig, KeyProviderInterface, ClockInterface, ?ReturnTargetRestrictionPolicyInterface = null)`. `accepts()` validates the original target and, only when canonical validation accepts it, invokes the optional policy exactly once with the single-decoded path and the exact original query; a target that fails canonical validation is never passed to the policy, and a policy that does not allow the target makes the result a rejection. `issue()` returns null for normal rejection (canonical or policy), uses `ClockInterface::now()->getTimestamp()`, and signs the exact original representation. `verify()` passes the Clock timestamp to the internal codec, re-applies current validation and policy, rejects when `now >= exp`, and returns the exact recovered original representation.
 
-The validator rejects unsafe RFC 3986 target forms, original targets larger than 2048
-bytes, raw or decoded controls including DEL, raw whitespace, backslash, `#`, malformed
-percent escapes, authority-form exposure, and raw or single-decoded path dot segments.
-It performs one percent-decoding inspection pass only, rejects second-stage valid
-percent-escape ambiguity, and never trims, normalizes, recursively decodes, or rewrites.
-The exact original representation is preserved in canonical token payloads and public
-results; the inspection representation is never stored or returned as a replacement.
+The validator rejects unsafe target forms, original targets larger than 2048 bytes, and
+malformed percent escapes. It decodes the path once for inspection and never trims,
+normalizes, recursively decodes, or rewrites. The exact original representation is preserved
+in canonical token payloads and public results; the decoded path is never stored or returned
+as a replacement.
 
-### Query-space boundary
+### Path and query boundary
 
-The decoded U+0020 SPACE rule is component-aware:
+The target is split on its first raw `?`, and each part has its own rules:
 
-- A raw U+0020 SPACE is rejected everywhere, including in the query.
-- A single-decoded U+0020 SPACE that originates from the path is rejected, so
-  `/p%20x?q=1` is rejected.
-- A single-decoded U+0020 SPACE that originates from the query is accepted, so
-  `/p?q=two%20words` and `/p?q=a%20b%20c` are accepted. The component is the one the
-  raw byte or escape was written in, split on the first raw `?`.
-- A literal `+` remains a literal `+`; it is never decoded to SPACE, and `%20` is never
-  rewritten to `+`.
-- Every other decoded unsafe value remains rejected in the query: NUL, CR/LF and other
-  ASCII controls, DEL, backslash, `#`, and a newly formed valid percent escape such as
-  the second stage of `%2520`.
-- The exact original representation is preserved: `issue('/p?q=two%20words')` succeeds
-  and `verify()` returns exactly `/p?q=two%20words`, not `/p?q=two words` or
-  `/p?q=two+words`.
-- An optional restriction policy receives the single-decoded inspection representation
-  (for example `/p?q=two words`) exactly once per acceptance evaluation and can only
-  restrict further.
+- **Path:** decoded once for inspection. The decoded path is rejected when it contains a
+  space, a control character, DEL, a backslash, `#`, or a newly formed percent escape such
+  as the second stage of `%2520`, when it exposes an authority, or when it has a dot
+  segment. `/p%20x?q=1` is rejected. An escaped `%3F` stays path data.
+- **Query:** data. Raw characters must be valid RFC 3986 query characters, and raw `[` and
+  `]` are also accepted. Escapes for ASCII control characters and DEL, such as `%0A`, are
+  rejected. Every other valid escape is accepted, so `/p?q=two%20words`, `/s?q=c%23`,
+  `/orders?filter[status]=open`, and `/login?next=%2Fs%3Fq%3Da%2520b` are accepted.
+- A raw space or a raw `#` is rejected everywhere, and a literal `+` stays a literal `+`.
+- The exact original representation is preserved: `verify()` returns exactly
+  `/p?q=two%20words`, not `/p?q=two words` or `/p?q=two+words`.
 
-This boundary is recorded by `DEC-004` and is delivered by `v1.0.0-rc.2`; the
-previous release `v1.0.0-rc.1` rejected decoded query SPACE.
+This boundary is recorded by [DEC-009](docs/decisions/DEC-009-RESTRICTION-POLICY-INPUT-AND-QUERY-DATA-BOUNDARY.md). `v1.0.0-rc.4` and earlier
+releases reject an escaped `#`, backslash, or second-stage escape, and raw brackets, in the
+query.
 
-The service does not catch unknown external/provider or Host-policy throwables. Current
-package-owned mappings are `InvalidReturnTargetConfigurationException` to the
-`maatify/exceptions` `INVALID_ARGUMENT` contract and
-`ReturnTargetCryptoConfigurationException` to `MAATIFY_ERROR`. Classified codec
+The service does not catch unknown external/provider or Host-policy throwables. Both
+package-owned exceptions, `InvalidReturnTargetConfigurationException` and
+`ReturnTargetCryptoConfigurationException`, map to the `maatify/exceptions` system contract
+with the `MAATIFY_ERROR` code. Classified codec
 failures remain governed by the codec contract; unknown failures are not blanket-wrapped
 or swallowed. The direct Runtime dependencies are PHP `^8.4`, `ext-hash`, `ext-json`,
 `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`
@@ -113,12 +106,17 @@ canonical implementation.
 ### `ReturnTargetRestrictionPolicyInterface`
 
 ```php
-allows(string $inspectionTarget): bool
+allows(string $path, ?string $query): bool
 ```
 
 This is a restrict-only policy. It is called once per acceptance evaluation, after
-canonical validation, with the validated single-decoded inspection representation.
-It cannot widen the package-owned safety boundary.
+canonical validation. It cannot widen the package-owned safety boundary.
+
+- `$path` is the validated path, percent-decoded exactly once. A `?` in it is path data, never
+  the start of a query. An escaped `%2F` is not distinguishable from `/`.
+- `$query` is the exact original query without its leading `?`, still percent-encoded, so the
+  Host can pass it to its own query parser. It is `null` when the target has no query and `""`
+  when the query is empty.
 
 ### `ReturnTargetConfig`
 
@@ -156,9 +154,10 @@ The current package-owned exception contracts are `ReturnTargetExceptionInterfac
 `InvalidReturnTargetConfigurationException`, and
 `ReturnTargetCryptoConfigurationException`. Their stable semantics are:
 
-- `InvalidReturnTargetConfigurationException` maps to the `maatify/exceptions`
-  `INVALID_ARGUMENT` contract.
-- `ReturnTargetCryptoConfigurationException` maps to `MAATIFY_ERROR`.
+- `InvalidReturnTargetConfigurationException` and `ReturnTargetCryptoConfigurationException`
+  extend `SystemMaatifyException` with the `MAATIFY_ERROR` code: category `SYSTEM`, HTTP
+  status 500, and not client-safe. The Host supplies the configuration and the keys, so
+  neither is invalid end-user input.
 
 Not every throwable is package-owned: unknown provider, infrastructure, and Host-policy
 throwables propagate unchanged.
@@ -197,7 +196,7 @@ not add a separate minimum key length.
 
 ### Exact target and redirect boundary
 
-The original target representation is preserved exactly. The decoded target is for
+The original target representation is preserved exactly. The decoded path is for
 inspection only, and the package does not perform redirects. If a Host decodes,
 normalizes, resolves, rewrites, or otherwise transforms the verified returned target
 before redirecting, the Host owns re-validation of the transformed value.
@@ -272,7 +271,7 @@ A Host may implement `ReturnTargetServiceInterface` as a complete replacement
 implementation. It is bound only by the Shared Behavioral Floor described in
 this reference. It may differ in token format, cryptography, key management,
 validation internals, TTL policy, and storage or persistence internals, as
-specified by DEC-004 (which supersedes DEC-003) and the Public Contract.
+specified by DEC-009 (which supersedes DEC-004) and the Public Contract.
 
 ### Canonical HMAC Restriction Extension
 

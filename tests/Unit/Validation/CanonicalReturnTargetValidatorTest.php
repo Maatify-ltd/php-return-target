@@ -9,16 +9,17 @@ use PHPUnit\Framework\TestCase;
 
 final class CanonicalReturnTargetValidatorTest extends TestCase
 {
-    public function testAcceptedTargetsReturnSingleDecodedInspectionValues(): void
+    public function testAcceptedTargetsReturnTheSingleDecodedPath(): void
     {
         $validator = new CanonicalReturnTargetValidator();
 
-        foreach (['/', '/orders', '/orders/15', '/orders/15?tab=payment', '/orders%2F15?tab=a/b?c'] as $target) {
-            self::assertNotNull($validator->inspect($target), $target);
-        }
-
-        self::assertSame('/orders/15', $validator->inspect('/orders%2F15'));
-        self::assertSame('/orders/15?tab=a/b?c', $validator->inspect('/orders%2F15?tab=a%2Fb?c'));
+        self::assertSame('/', $validator->inspectPath('/'));
+        self::assertSame('/orders', $validator->inspectPath('/orders'));
+        self::assertSame('/orders/15', $validator->inspectPath('/orders/15?tab=payment'));
+        self::assertSame('/orders/15', $validator->inspectPath('/orders%2F15?tab=a%2Fb?c'));
+        self::assertSame('/orders?x', $validator->inspectPath('/orders%3Fx?y=1'));
+        self::assertSame('/a+b', $validator->inspectPath('/a+b'));
+        self::assertSame('/100%', $validator->inspectPath('/100%25?41'));
     }
 
     public function testRejectsRawAndEncodedUnsafeForms(): void
@@ -50,10 +51,14 @@ final class CanonicalReturnTargetValidatorTest extends TestCase
             '/p?q=%00',
             '/p?q=%09',
             '/p?q=%7F',
-            '/p?q=a%5Cb',
-            '/p?q=a%23b',
-            '/p?q=%2520',
-            '/p?q=%2F%2F%20%252F',
+            '/p?q=a#b',
+            '/p?q=a\\b',
+            '/p?q=a%1fb',
+            '/p?q=a%7fb',
+            '/p?q=a|b',
+            '/p?q=%2',
+            '/a[1]',
+            '/a%2541',
             '/a%0Ab',
             '/a%7Fb',
             '/a%25E0%25A4%25A',
@@ -68,35 +73,30 @@ final class CanonicalReturnTargetValidatorTest extends TestCase
         ];
 
         foreach ($cases as $target) {
-            self::assertNull($validator->inspect($target), bin2hex($target));
+            self::assertNull($validator->inspectPath($target), bin2hex($target));
         }
     }
 
-    public function testQueryDotValuesAreNotPathDotSegments(): void
+    public function testQueryIsDataAndOnlyEscapedControlsAreRejectedInIt(): void
     {
         $validator = new CanonicalReturnTargetValidator();
+        $queries = [
+            '',
+            'next=..',
+            'next=%2E%2E',
+            'q=two%20words',
+            'q=a+b',
+            'q=c%23',
+            'q=a%5Cb',
+            'q=100%25ab',
+            'q=%2520',
+            'q=%250A',
+            'next=%2F%2Fexample.test',
+            'filter[status]=open&ids[]=1',
+        ];
 
-        self::assertSame('/orders?next=..', $validator->inspect('/orders?next=..'));
-        self::assertSame('/orders?next=..', $validator->inspect('/orders?next=%2E%2E'));
-    }
-
-    public function testDecodedSpaceIsAcceptedOnlyWhenItOriginatesFromTheQuery(): void
-    {
-        $validator = new CanonicalReturnTargetValidator();
-
-        self::assertSame('/p?q=two words', $validator->inspect('/p?q=two%20words'));
-        self::assertSame('/p?q=a b c', $validator->inspect('/p?q=a%20b%20c'));
-        self::assertSame('/p?q= ', $validator->inspect('/p?q=%20'));
-        self::assertSame('/p?a=1&b=x y?z', $validator->inspect('/p?a=1&b=x%20y?z'));
-        self::assertNull($validator->inspect('/p%20x?q=1'));
-        self::assertNull($validator->inspect('/p%20x?q=a%20b'));
-    }
-
-    public function testPlusRemainsLiteralAndIsNotDecodedToSpace(): void
-    {
-        $validator = new CanonicalReturnTargetValidator();
-
-        self::assertSame('/p?q=a+b', $validator->inspect('/p?q=a+b'));
-        self::assertSame('/p?q=a+b', $validator->inspect('/p?q=a%2Bb'));
+        foreach ($queries as $query) {
+            self::assertSame('/p', $validator->inspectPath('/p?' . $query), $query);
+        }
     }
 }

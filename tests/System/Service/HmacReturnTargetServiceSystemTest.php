@@ -136,14 +136,14 @@ final class HmacReturnTargetServiceSystemTest extends TestCase
         self::assertNull($service->issue($oversized));
     }
 
-    public function testPublicServicePreservesLiteralPlusInPolicyInspectionValue(): void
+    public function testHostPolicyReceivesLiteralPlusInTheQuery(): void
     {
         $policy = new RecordingSystemPolicy();
         $service = $this->service(new SystemFixedClock(1790000000), $policy, 60);
         $target = '/orders/15?query=a+b';
 
         self::assertTrue($service->accepts($target));
-        self::assertSame([$target], $policy->inspectionTargets);
+        self::assertSame([['/orders/15', 'query=a+b']], $policy->received);
     }
 
     #[DataProvider('queryEncodedSpaceTargets')]
@@ -172,25 +172,72 @@ final class HmacReturnTargetServiceSystemTest extends TestCase
         yield 'three words' => ['target' => '/p?q=a%20b%20c', 'unexpectedRewrite' => '/p?q=a b c'];
     }
 
-    public function testHostPolicyReceivesSingleDecodedQuerySpaceExactlyOncePerOperation(): void
+    public function testHostPolicyReceivesTheExactQueryExactlyOncePerOperation(): void
     {
         $policy = new RecordingSystemPolicy();
         $service = $this->service(new SystemFixedClock(1790000000), $policy, 60);
         $target = '/p?q=two%20words';
 
         self::assertTrue($service->accepts($target));
-        self::assertSame(['/p?q=two words'], $policy->inspectionTargets);
+        self::assertSame([['/p', 'q=two%20words']], $policy->received);
 
         $policy->reset();
         $token = $service->issue($target);
         self::assertNotNull($token);
-        self::assertSame(['/p?q=two words'], $policy->inspectionTargets);
+        self::assertSame([['/p', 'q=two%20words']], $policy->received);
 
         $policy->reset();
         $verified = $service->verify($token);
         self::assertInstanceOf(VerifiedReturnTargetDTO::class, $verified);
         self::assertSame($target, $verified->target);
-        self::assertSame(['/p?q=two words'], $policy->inspectionTargets);
+        self::assertSame([['/p', 'q=two%20words']], $policy->received);
+    }
+
+    #[DataProvider('queryDataTargets')]
+    public function testQueryDataIsAcceptedAndPreservedExactly(string $target): void
+    {
+        $service = $this->service(new SystemFixedClock(1790000000), null, 60);
+
+        self::assertTrue($service->accepts($target));
+        $token = $service->issue($target);
+        self::assertNotNull($token);
+        self::assertSame($target, $service->verify($token)?->target);
+    }
+
+    /**
+     * @return iterable<string, array{target: string}>
+     */
+    public static function queryDataTargets(): iterable
+    {
+        yield 'encoded fragment marker' => ['target' => '/s?q=c%23'];
+        yield 'encoded backslash' => ['target' => '/s?q=a%5Cb'];
+        yield 'raw brackets' => ['target' => '/orders?filter[status]=open&ids[]=1'];
+        yield 'nested encoded target' => ['target' => '/login?next=%2Fs%3Fq%3Da%2520b'];
+        yield 'encoded percent before control digits' => ['target' => '/s?q=%250A'];
+    }
+
+    public function testHostPolicyCannotBeMisledByEscapedDelimiters(): void
+    {
+        $policy = new DenyDeleteAndRawModePolicy();
+        $service = $this->service(new SystemFixedClock(1790000000), $policy, 60);
+
+        self::assertTrue($service->accepts('/orders/1?mode=safe'));
+        self::assertFalse($service->accepts('/orders/1/delete'));
+        self::assertFalse($service->accepts('/orders/1%3F/delete'));
+        self::assertFalse($service->accepts('/view?mode=raw'));
+        self::assertFalse($service->accepts('/view?mode=raw&x=1%26mode=safe'));
+        self::assertTrue($service->accepts('/view?x=1%26mode=raw'));
+    }
+
+    public function testHostPolicyDistinguishesAnEmptyQueryFromNoQuery(): void
+    {
+        $policy = new RecordingSystemPolicy();
+        $service = $this->service(new SystemFixedClock(1790000000), $policy, 60);
+
+        self::assertTrue($service->accepts('/p'));
+        self::assertTrue($service->accepts('/p?'));
+        self::assertTrue($service->accepts('/p%3Fa?b?c'));
+        self::assertSame([['/p', null], ['/p', ''], ['/p?a', 'b?c']], $policy->received);
     }
 
     public function testRestrictOnlyPolicyCanStillRejectAcceptedQuerySpaceTarget(): void
@@ -209,7 +256,7 @@ final class HmacReturnTargetServiceSystemTest extends TestCase
 
         self::assertFalse($service->accepts('/p%20x?q=1'));
         self::assertNull($service->issue('/p%20x?q=1'));
-        self::assertSame([], $policy->inspectionTargets);
+        self::assertSame([], $policy->received);
     }
 
     public function testLiteralPlusIsNotDecodedToSpaceAndIsPreservedExactly(): void
@@ -220,30 +267,30 @@ final class HmacReturnTargetServiceSystemTest extends TestCase
 
         $token = $service->issue($target);
         self::assertNotNull($token);
-        self::assertSame([$target], $policy->inspectionTargets);
+        self::assertSame([['/p', 'q=a+b']], $policy->received);
 
         $verified = $service->verify($token);
         self::assertInstanceOf(VerifiedReturnTargetDTO::class, $verified);
         self::assertSame($target, $verified->target);
     }
 
-    public function testPublicServiceEvaluatesHostPolicyOncePerPublicOperationWithDecodedInspectionValue(): void
+    public function testPublicServiceEvaluatesHostPolicyOncePerPublicOperationWithTheDecodedPath(): void
     {
         $policy = new RecordingSystemPolicy();
         $service = $this->service(new SystemFixedClock(1790000000), $policy, 60);
         $target = '/orders%2F15';
 
         self::assertTrue($service->accepts($target));
-        self::assertSame(['/orders/15'], $policy->inspectionTargets);
+        self::assertSame([['/orders/15', null]], $policy->received);
 
         $policy->reset();
         $token = $service->issue($target);
         self::assertNotNull($token);
-        self::assertSame(['/orders/15'], $policy->inspectionTargets);
+        self::assertSame([['/orders/15', null]], $policy->received);
 
         $policy->reset();
         self::assertInstanceOf(VerifiedReturnTargetDTO::class, $service->verify($token));
-        self::assertSame(['/orders/15'], $policy->inspectionTargets);
+        self::assertSame([['/orders/15', null]], $policy->received);
     }
 
     public function testCanonicallyInvalidTargetDoesNotReachHostPolicy(): void
@@ -253,7 +300,7 @@ final class HmacReturnTargetServiceSystemTest extends TestCase
 
         self::assertFalse($service->accepts('/safe%3F/%2E%2E/admin'));
         self::assertNull($service->issue('/safe%3F/%2E%2E/admin'));
-        self::assertSame([], $policy->inspectionTargets);
+        self::assertSame([], $policy->received);
     }
 
     public function testHostPolicyRejectionMakesIssueReturnNullAfterOnePolicyCall(): void
@@ -314,9 +361,9 @@ final class HmacReturnTargetServiceSystemTest extends TestCase
         yield 'query CR' => ['target' => '/p?q=a%0Db', 'case' => 'decoded query CR must be rejected'];
         yield 'query NUL' => ['target' => '/p?q=%00', 'case' => 'decoded query NUL must be rejected'];
         yield 'query DEL' => ['target' => '/p?q=%7F', 'case' => 'decoded query DEL must be rejected'];
-        yield 'query backslash' => ['target' => '/p?q=a%5Cb', 'case' => 'decoded query backslash must be rejected'];
-        yield 'query fragment marker' => ['target' => '/p?q=a%23b', 'case' => 'decoded query fragment marker must be rejected'];
-        yield 'query second-stage escape' => ['target' => '/p?q=%2520', 'case' => 'second-stage percent escape in the query must be rejected'];
+        yield 'raw query fragment marker' => ['target' => '/p?q=a#b', 'case' => 'raw fragment marker in the query must be rejected'];
+        yield 'raw query backslash' => ['target' => '/p?q=a\\b', 'case' => 'raw backslash in the query must be rejected'];
+        yield 'raw path bracket' => ['target' => '/p[1]?q=a', 'case' => 'raw brackets in the path must be rejected'];
         yield 'raw query SPACE' => ['target' => '/p?q=two words', 'case' => 'raw SPACE in the query must be rejected'];
     }
 
@@ -370,31 +417,41 @@ final class SystemPolicy implements ReturnTargetRestrictionPolicyInterface
 
     public function __construct(public bool $allowed) {}
 
-    public function allows(string $inspectionTarget): bool
+    public function allows(string $path, ?string $query): bool
     {
         $this->calls++;
 
-        return $this->allowed && str_starts_with($inspectionTarget, '/orders/15');
+        return $this->allowed && str_starts_with($path, '/orders/15');
     }
 }
 
 final class RecordingSystemPolicy implements ReturnTargetRestrictionPolicyInterface
 {
     /**
-     * @var list<string>
+     * @var list<array{string, string|null}>
      */
-    public array $inspectionTargets = [];
+    public array $received = [];
 
     public function reset(): void
     {
-        $this->inspectionTargets = [];
+        $this->received = [];
     }
 
-    public function allows(string $inspectionTarget): bool
+    public function allows(string $path, ?string $query): bool
     {
-        $this->inspectionTargets[] = $inspectionTarget;
+        $this->received[] = [$path, $query];
 
         return true;
+    }
+}
+
+final class DenyDeleteAndRawModePolicy implements ReturnTargetRestrictionPolicyInterface
+{
+    public function allows(string $path, ?string $query): bool
+    {
+        parse_str($query ?? '', $parameters);
+
+        return ! str_ends_with($path, '/delete') && ($parameters['mode'] ?? null) !== 'raw';
     }
 }
 
@@ -402,7 +459,7 @@ final class ThrowingSystemPolicy implements ReturnTargetRestrictionPolicyInterfa
 {
     public function __construct(private readonly RuntimeException $exception) {}
 
-    public function allows(string $inspectionTarget): bool
+    public function allows(string $path, ?string $query): bool
     {
         throw $this->exception;
     }

@@ -36,22 +36,22 @@ final class PolicyExampleClock implements ClockInterface
  * Example Host policy: only targets under /orders/ are allowed, and only while $ordersOpen is true.
  *
  * Setting $ordersOpen to false makes the policy reject every target, which also rejects tokens
- * issued earlier. $seen records each inspection target the package passes to allows(), so the
+ * issued earlier. $seen records each path and query the package passes to allows(), so the
  * example can show what the policy receives; it is teaching state, not production logging.
  */
 final class OrdersOnlyPolicy implements ReturnTargetRestrictionPolicyInterface
 {
     public bool $ordersOpen = true;
 
-    /** @var list<string> */
+    /** @var list<array{string, string|null}> */
     public array $seen = [];
 
-    /** Records the inspection target, then applies the Host rule. */
-    public function allows(string $inspectionTarget): bool
+    /** Records the path and query, then applies the Host rule. */
+    public function allows(string $path, ?string $query): bool
     {
-        $this->seen[] = $inspectionTarget;
+        $this->seen[] = [$path, $query];
 
-        return $this->ordersOpen && str_starts_with($inspectionTarget, '/orders/');
+        return $this->ordersOpen && str_starts_with($path, '/orders/');
     }
 }
 
@@ -63,18 +63,18 @@ final class OrdersOnlyPolicy implements ReturnTargetRestrictionPolicyInterface
  */
 final class AllowEverythingPolicy implements ReturnTargetRestrictionPolicyInterface
 {
-    /** @var list<string> */
+    /** @var list<array{string, string|null}> */
     public array $seen = [];
 
-    /** Records the inspection target, then allows it. */
-    public function allows(string $inspectionTarget): bool
+    /** Records the path and query, then allows them. */
+    public function allows(string $path, ?string $query): bool
     {
-        $this->seen[] = $inspectionTarget;
+        $this->seen[] = [$path, $query];
 
         return true;
     }
 
-    /** @return list<string> */
+    /** @return list<array{string, string|null}> */
     public function targetsSeen(): array
     {
         return $this->seen;
@@ -117,9 +117,15 @@ if ($service->issue('/billing/9') !== null) {
     policyFail('The policy did not reject a non-orders target.');
 }
 
-// The policy sees the single-decoded inspection form, not the transport form.
-if (! (in_array('/orders/15?q=two words', $policy->seen, true))) {
-    policyFail('The policy did not see the inspection form.');
+// The policy sees the path decoded once and the query exactly as written, so parse_str() works on it.
+if (! (in_array(['/orders/15', 'q=two%20words'], $policy->seen, true))) {
+    policyFail('The policy did not see the path and the exact query.');
+}
+
+// An escaped "?" stays in the path, so it cannot hide the rest of the path from a rule.
+$service->accepts('/orders/15%3F/edit?tab=1');
+if (! (in_array(['/orders/15?/edit', 'tab=1'], $policy->seen, true))) {
+    policyFail('An escaped question mark was treated as the start of the query.');
 }
 
 // A token issued earlier is checked again against the current policy.
@@ -150,7 +156,7 @@ if ($permissiveService->accepts('/orders/1') === false) {
     policyFail('A canonical target was rejected.');
 }
 // Only the canonical target reached the policy; the two unsafe targets never did.
-if ($permissive->targetsSeen() !== ['/orders/1']) {
+if ($permissive->targetsSeen() !== [['/orders/1', null]]) {
     policyFail('The policy was asked about a target that failed canonical validation, or not asked about the canonical one.');
 }
 
