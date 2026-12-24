@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 
 - The key provider and root key parameters of the canonical service and its internal codec are now marked with PHP's native `#[\SensitiveParameter]`, so PHP redacts them in exception and error traces. A Host `KeyProviderInterface` implementation must mark its own secret parameters, because PHP does not inherit the attribute.
-- Require `maatify/crypto` `^1.0.1` instead of `^1.0`, which excludes the version affected by [GHSA-wp66-4j56-266h](https://github.com/Maatify/crypto/security/advisories/GHSA-wp66-4j56-266h). No change to the public API signatures, the token format, or the cryptography.
+- Require `maatify/crypto` `^1.0.1` instead of `^1.0` (`DEC-010`, superseding `DEC-009`), which excludes the version affected by [GHSA-wp66-4j56-266h](https://github.com/Maatify/crypto/security/advisories/GHSA-wp66-4j56-266h). No change to the public API signatures, the token format, or the cryptography.
 
 ## [1.0.0-rc.4] - 2026-12-11
 

@@ -55,7 +55,8 @@ The target is split on its first raw `?`, and each part has its own rules:
 - The exact original representation is preserved: `verify()` returns exactly
   `/p?q=two%20words`, not `/p?q=two words` or `/p?q=two+words`.
 
-This boundary is recorded by [DEC-009](docs/decisions/DEC-009-RESTRICTION-POLICY-INPUT-AND-QUERY-DATA-BOUNDARY.md). `v1.0.0-rc.4` and earlier
+This boundary was recorded by [DEC-009](docs/decisions/DEC-009-RESTRICTION-POLICY-INPUT-AND-QUERY-DATA-BOUNDARY.md)
+and stays in force under [DEC-010](docs/decisions/DEC-010-CRYPTO-DEPENDENCY-MAJOR-AND-LOWER-BOUND-OWNERSHIP.md). `v1.0.0-rc.4` and earlier
 releases reject an escaped `#`, backslash, or second-stage escape, and raw brackets, in the
 query.
 
@@ -237,7 +238,7 @@ The `Adapter/`, `Config/`, `DTO/`, `Exception/`, `Service/`, and `Validation/` r
 
 Composer identity, requirements, dependencies, autoloading, configuration, stability, and distribution metadata are owned by `composer.json`.
 
-The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0.1`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`. `ext-openssl` and `ext-sodium` are required transitively through `maatify/crypto`.
+The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0.1`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`. `ext-openssl` and `ext-sodium` are required transitively through `maatify/crypto`. The approved `maatify/crypto` line is Major 1, and `composer.json` owns the lower bound within it ([DEC-010](docs/decisions/DEC-010-CRYPTO-DEPENDENCY-MAJOR-AND-LOWER-BOUND-OWNERSHIP.md)).
 
 The PHP constraint states technical Composer eligibility only: it admits PHP 8.4.0 and later within PHP 8 and excludes PHP 9, with `config.platform.php` at `8.4.0` as the virtual minimum for dependency resolution ([DEC-008](docs/decisions/DEC-008-PHP-COMPATIBILITY-AND-INTERPRETER-VERIFICATION.md)). It is not verified support, a security certification, or a patch floor. Which PHP minors this repository's CI exercises is a separate CI matter, where each lane verifies and records the actual Stable interpreter without judging its security patch level. The Host owns the runtime it operates and its security patch level.
 
@@ -276,7 +277,7 @@ A Host may implement `ReturnTargetServiceInterface` as a complete replacement
 implementation. It is bound only by the Shared Behavioral Floor described in
 this reference. It may differ in token format, cryptography, key management,
 validation internals, TTL policy, and storage or persistence internals, as
-specified by DEC-009 (which supersedes DEC-004) and the Public Contract.
+specified by DEC-010 (which supersedes DEC-009) and the Public Contract.
 
 ### Canonical HMAC Restriction Extension
 
