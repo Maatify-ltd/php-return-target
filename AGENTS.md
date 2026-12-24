@@ -1,6 +1,6 @@
 # Repository Instructions
 
-Before planning, execution, or review, the agent MUST read the entire local pinned [AI Collaboration Workflow Standard](docs/php-engineering-standards/standards/ai/AI_COLLABORATION_WORKFLOW_AR.md).
+Before planning, execution, or review, the agent MUST resolve the governing sources from this file, the pinned Manifest, and the applicable `ACTIVE` decisions. The agent MUST read, in full meaning, the core role and authority rules, the applicability contracts, and every applicable section of the local pinned [AI Collaboration Workflow Standard](docs/php-engineering-standards/standards/ai/AI_COLLABORATION_WORKFLOW_AR.md), and carry the accumulated applicable set forward. A summary does not replace the source, and strict release coverage is not reduced.
 
 The agent MUST read the local [STANDARDS_MANIFEST.md](docs/php-engineering-standards/STANDARDS_MANIFEST.md) and apply the Applicable Standards recorded there. The local pinned [Standards Adoption Standard](docs/php-engineering-standards/standards/STANDARDS_ADOPTION_STANDARD_AR.md) governs adoption, resolution, and local pinning.
 

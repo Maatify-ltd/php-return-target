@@ -2,13 +2,13 @@
 
 - **Decision ID:** `DEC-007`
 - **Title:** RC.4 PHP technical compatibility boundary
-- **Status:** `ACTIVE`
+- **Status:** `SUPERSEDED`
 - **Date:** `2026-12-08`
 - **Decision Authority / Deciders:** Project Owner, approved in [Issue #27](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7513952709) (solution A, following the F08 [study](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7513641114) and [diagnostic evidence](https://github.com/Maatify-ltd/php-return-target/issues/27#issuecomment-7512081300))
 - **Scope / Concern:** PHP interpreter technical compatibility declared by the package for `1.0.0-rc.4`
 - **Supersedes:** `DEC-006`
-- **Superseded By:** None
-- **Canonical Contract / Current Owner:** [composer.json](../../composer.json); security qualification is owned by [PHP Runtime Security Standard](../php-engineering-standards/standards/php/PHP_RUNTIME_SECURITY_STANDARD.md) and [CI Workflow Standard §§6–7.1](../php-engineering-standards/standards/packages/CI_WORKFLOW_STANDARD.md)
+- **Superseded By:** `DEC-008`
+- **Canonical Contract / Current Owner:** [composer.json](../../composer.json); security qualification is owned by the PHP Runtime Security Standard and [CI Workflow Standard §§6–7.1](https://github.com/Maatify-ltd/php-return-target/blob/main/docs/php-engineering-standards/standards/packages/CI_WORKFLOW_STANDARD.md)
 
 ## Context
 

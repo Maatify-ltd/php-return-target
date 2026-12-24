@@ -56,7 +56,7 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 - `maatify/exceptions` `^1.0`
 - `maatify/shared-common` `^1.0`
 
-Composer eligibility is not verified support, and it is not a security certification. This repository's CI exercises the Stable PHP `8.4`, `8.5`, and `8.6` interpreters that pass its security qualification, and nothing here claims support for other minors or a qualification of this release. Composer does not enforce PHP security patch levels, and this README states no patch floor. The Host chooses and operates a PHP release that carries current security fixes.
+Composer eligibility is not verified support, and it is not a security certification. This repository's CI exercises the Stable PHP `8.4`, `8.5`, and `8.6` interpreters, and nothing here claims support for other minors or a qualification of this release. Composer does not enforce PHP security patch levels, and this README states no patch floor. The Host chooses and operates a PHP release that carries current security fixes.
 
 ## Installation
 
@@ -114,18 +114,12 @@ The repository defines local and CI gates for Composer validation, Composer 2.10
 
 ## Development and Testing
 
-Before running the local checks, run `php scripts/ci/check-php-patch-floor.php <minor>`
-with the minor of your installed PHP (`8.4`, `8.5`, or `8.6`). The check prints
-the actual PHP version, the pinned security policy snapshot (Standard, version
-and adoption commit), the basis it relied on, and the outcome. It requires an
-unsuffixed Stable release at or above the pinned canonical floor for that
-minor. For a minor without a canonical floor it requires official php.net
-evidence for the exact actual patch, recorded for the pinned policy snapshot
-with its retrieval date, sources and security basis; a patch that the evidence
-does not list does not qualify by inference from a lower one. It reads the
-floors from the pinned PHP Runtime Security Standard and holds no floor table of
-its own. Run `php scripts/ci/check-php-patch-floor.php --self-test` to verify
-these rules with synthetic interpreter identities. Composer eligibility
+Before running the local checks, run `php scripts/ci/check-php-interpreter.php <minor>`
+with the minor of your installed PHP (`8.4`, `8.5`, or `8.6`). The check requires
+an unsuffixed Stable release of that minor and prints the actual PHP version and
+the outcome. It is compatibility evidence, not a security certification, and it
+applies no patch floor. Run `php scripts/ci/check-php-interpreter.php --self-test`
+to verify these rules with synthetic interpreter identities. Composer eligibility
 (`require.php`) is checked separately by `composer check:php-constraint`, which
 requires the constraint to be equivalent to the approved `^8.4`; its
 `--self-test` proves that mutated constraints are rejected.
@@ -171,7 +165,7 @@ composer check:workflows
 Lowest-supported dependency sequence, in another clean, disposable checkout. It
 resolves on the technical minimum platform `8.4.0` that `composer.json` already
 declares, so it needs no manifest change, and the real interpreter must be a
-qualified PHP 8.4 (`php scripts/ci/check-php-patch-floor.php 8.4`):
+Stable PHP 8.4 (`php scripts/ci/check-php-interpreter.php 8.4`):
 
 ```text
 composer validate --strict

@@ -9,10 +9,10 @@ use Composer\Semver\VersionParser;
 /*
  * Non-executing technical check of the declared `require.php`, using Composer's own constraint
  * semantics. The declared constraint must be set-equivalent to the approved `^8.4` (Owner
- * decision recorded in DEC-007): equivalence is decided by Composer's interval arithmetic in
+ * decision recorded in DEC-008): equivalence is decided by Composer's interval arithmetic in
  * both directions, so no wider, narrower, forward-capped or gapped range passes. Probe versions
- * are kept as an independent positive and negative cross-check. Security patch floors belong to
- * the interpreter qualification in check-php-patch-floor.php; no interpreter is installed here.
+ * are kept as an independent positive and negative cross-check. The actual
+ * interpreter is verified by check-php-interpreter.php; no interpreter is installed here.
  *
  * Usage: check-php-constraint.php [composer.json]   (default: the repository manifest)
  *        check-php-constraint.php --self-test        (proves rejected mutations)

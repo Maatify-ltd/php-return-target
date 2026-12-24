@@ -16,9 +16,8 @@ and do not add unrelated cleanup to the same change.
 ## Local Verification
 
 Check the installed interpreter first with
-`php scripts/ci/check-php-patch-floor.php <minor>` (`8.4`, `8.5`, or `8.6`). It
-needs the pinned policy and, for PHP 8.6, official evidence for the exact actual
-patch. Then run the sequences below in clean, disposable checkouts, for example
+`php scripts/ci/check-php-interpreter.php <minor>` (`8.4`, `8.5`, or `8.6`). It
+requires an unsuffixed Stable release of that minor. Then run the sequences below in clean, disposable checkouts, for example
 created with `git worktree add`, and delete them afterwards. The latest-compatible
 sequence unsets `config.platform.php`, which changes `composer.json`; never undo
 that by discarding changes in a working tree that holds your own work.
