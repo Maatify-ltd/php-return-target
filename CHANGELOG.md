@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- CI verifies that the actual PHP interpreter is a Stable release of the expected minor and records its version, and no longer applies PHP security patch floors or per-patch security evidence (`DEC-008`, superseding `DEC-007`). The project that runs PHP owns its interpreter security policy. No change to the public API, runtime behavior, `require.php` (`^8.4`), or dependencies.
+
 ## [1.0.0-rc.4] - 2026-12-11
 
 ### Changed

@@ -235,7 +235,7 @@ Composer identity, requirements, dependencies, autoloading, configuration, stabi
 
 The current direct Runtime dependencies are PHP `^8.4`, `ext-hash *`, `ext-json *`, `maatify/crypto ^1.0`, `maatify/exceptions ^1.0`, and `maatify/shared-common ^1.0`. `ext-openssl` and `ext-sodium` are required transitively through `maatify/crypto`.
 
-The PHP constraint states technical Composer eligibility only: it admits PHP 8.4.0 and later within PHP 8 and excludes PHP 9, with `config.platform.php` at `8.4.0` as the virtual minimum for dependency resolution ([DEC-007](docs/decisions/DEC-007-RC4-PHP-TECHNICAL-COMPATIBILITY.md)). It is not verified support, a security certification, or a patch floor. Which PHP minors this repository's CI exercises is a separate CI matter, and the security qualification of an interpreter is owned by the pinned PHP Runtime Security Standard and checked in CI, not by the Composer constraint. The Host owns the runtime it operates and its security patch level.
+The PHP constraint states technical Composer eligibility only: it admits PHP 8.4.0 and later within PHP 8 and excludes PHP 9, with `config.platform.php` at `8.4.0` as the virtual minimum for dependency resolution ([DEC-008](docs/decisions/DEC-008-PHP-COMPATIBILITY-AND-INTERPRETER-VERIFICATION.md)). It is not verified support, a security certification, or a patch floor. Which PHP minors this repository's CI exercises is a separate CI matter, where each lane verifies and records the actual Stable interpreter without judging its security patch level. The Host owns the runtime it operates and its security patch level.
 
 ## Technical Consumer Workflow
 
