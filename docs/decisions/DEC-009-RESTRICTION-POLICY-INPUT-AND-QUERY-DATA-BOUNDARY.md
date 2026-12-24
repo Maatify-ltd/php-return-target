@@ -2,13 +2,15 @@
 
 - **Decision ID:** `DEC-009`
 - **Title:** Restriction policy input, query data boundary, and configuration failure class
-- **Status:** `ACTIVE`
+- **Status:** `SUPERSEDED`
 - **Date:** `2026-12-24`
 - **Decision Authority / Deciders:** Project Owner
 - **Scope / Concern:** Return-target runtime architecture, Public Contract, security boundary, crypto integration, extensibility boundary, and persistence boundary (the full `DEC-004` scope)
 - **Supersedes:** `DEC-004`
-- **Superseded By:** None
-- **Canonical Contract / Current Owner:** [RETURN_TARGET_PACKAGE_REFERENCE.md](../../RETURN_TARGET_PACKAGE_REFERENCE.md)
+- **Superseded By:** `DEC-010`
+- **Canonical Contract / Current Owner:** [RETURN_TARGET_PACKAGE_REFERENCE.md](../../RETURN_TARGET_PACKAGE_REFERENCE.md) — current implemented public/runtime/behavioral contract; this `SUPERSEDED` record is historical, and [DEC-010](DEC-010-CRYPTO-DEPENDENCY-MAJOR-AND-LOWER-BOUND-OWNERSHIP.md) is the current `ACTIVE` authority
+
+> This record was Owner-approved and `ACTIVE` from `2026-12-24`. It is now `SUPERSEDED` by [DEC-010](DEC-010-CRYPTO-DEPENDENCY-MAJOR-AND-LOWER-BOUND-OWNERSHIP.md), which carries forward every decision it does not change. The text below is unchanged historical wording.
 
 ## Context
 

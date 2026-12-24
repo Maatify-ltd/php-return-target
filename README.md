@@ -52,7 +52,7 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 - `ext-hash`
 - `ext-json`
 - `ext-openssl` and `ext-sodium`, required transitively through `maatify/crypto`
-- `maatify/crypto` `^1.0`
+- `maatify/crypto` `^1.0.1`
 - `maatify/exceptions` `^1.0`
 - `maatify/shared-common` `^1.0`
 
