@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0-rc.5]
+
 ### Changed
 
 - **Breaking:** `ReturnTargetRestrictionPolicyInterface::allows()` now receives `(string $path, ?string $query)` instead of one decoded string (`DEC-009`, superseding `DEC-004`). The path is decoded once and the query is the exact original, so an escaped `?` or `&` can no longer hide part of a target from a Host policy. Every Host policy must change its signature; see the [migration note](docs/guides/USAGE_GUIDE.md#policy-workflow).
