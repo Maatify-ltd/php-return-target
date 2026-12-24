@@ -4,16 +4,16 @@
 
 - **Decision ID:** `DEC-004`
 - **Title:** Query-Space Boundary Supersession of DEC-003
-- **Status:** `ACTIVE`
+- **Status:** `SUPERSEDED`
 - **Date:** `2026-10-02`
 - **Decision Authority / Deciders:** Project Owner
 - **Scope / Concern:** Return-target runtime architecture, Public Contract, security boundary, crypto integration, extensibility boundary, and persistence boundary (the full `DEC-003` scope), including the canonical decoded-inspection safety boundary for U+0020 SPACE
 - **Supersedes:** `DEC-003`
-- **Superseded By:** None
-- **Canonical Contract / Current Owner:** [RETURN_TARGET_PACKAGE_REFERENCE.md](../../RETURN_TARGET_PACKAGE_REFERENCE.md) — current implemented public/runtime/behavioral contract; this `ACTIVE` Decision Record remains the durable architecture, security-boundary, and rationale authority
+- **Superseded By:** `DEC-009`
+- **Canonical Contract / Current Owner:** [RETURN_TARGET_PACKAGE_REFERENCE.md](../../RETURN_TARGET_PACKAGE_REFERENCE.md) — current implemented public/runtime/behavioral contract; this `SUPERSEDED` record is historical, and [DEC-009](DEC-009-RESTRICTION-POLICY-INPUT-AND-QUERY-DATA-BOUNDARY.md) is the current `ACTIVE` authority
 - **Tracking:** Issue #21; target release `v1.0.0-rc.2` (not yet published when this record was written)
 
-> This record is Owner-approved and `ACTIVE`. It is the implementation authority for its recorded scope. Any material boundary change requires formal reopen or supersession under the Decision Governance Standard.
+> This record was Owner-approved and `ACTIVE` from `2026-10-02`. It is now `SUPERSEDED` by [DEC-009](DEC-009-RESTRICTION-POLICY-INPUT-AND-QUERY-DATA-BOUNDARY.md), which carries forward every decision it does not change. The text below is unchanged historical wording.
 
 ## Context
 

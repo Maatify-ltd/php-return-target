@@ -30,17 +30,17 @@ final class HmacReturnTargetServiceTest extends TestCase
         self::assertNull($service->issue('https://example.test'));
     }
 
-    public function testPolicyRunsOnceOnDecodedInspectionTarget(): void
+    public function testPolicyRunsOnceOnTheDecodedPath(): void
     {
         $policy = new RecordingPolicy(true);
         $service = $this->service($policy);
 
         self::assertTrue($service->accepts('/orders%2F15'));
-        self::assertSame(['/orders/15'], $policy->targets);
+        self::assertSame([['/orders/15', null]], $policy->received);
 
-        $policy->targets = [];
+        $policy->received = [];
         self::assertFalse($service->accepts('/%2F%2Fevil'));
-        self::assertSame([], $policy->targets);
+        self::assertSame([], $policy->received);
     }
 
     public function testPolicyRunsExactlyOnceForAcceptsIssueAndSuccessfulVerify(): void
@@ -49,16 +49,16 @@ final class HmacReturnTargetServiceTest extends TestCase
         $service = $this->service($policy, new FixedClock(1790000000), 60);
 
         self::assertTrue($service->accepts('/orders%2F15'));
-        self::assertSame(['/orders/15'], $policy->targets);
+        self::assertSame([['/orders/15', null]], $policy->received);
 
-        $policy->targets = [];
+        $policy->received = [];
         $token = $service->issue('/orders%2F15');
         self::assertNotNull($token);
-        self::assertSame(['/orders/15'], $policy->targets);
+        self::assertSame([['/orders/15', null]], $policy->received);
 
-        $policy->targets = [];
+        $policy->received = [];
         self::assertNotNull($service->verify($token));
-        self::assertSame(['/orders/15'], $policy->targets);
+        self::assertSame([['/orders/15', null]], $policy->received);
     }
 
     public function testMalformedOrUntrustedTokenReturnsNullThroughPublicService(): void
@@ -158,14 +158,14 @@ final class HmacReturnTargetServiceTest extends TestCase
 
 final class RecordingPolicy implements ReturnTargetRestrictionPolicyInterface
 {
-    /** @var list<string> */
-    public array $targets = [];
+    /** @var list<array{string, string|null}> */
+    public array $received = [];
 
     public function __construct(public bool $allowed) {}
 
-    public function allows(string $inspectionTarget): bool
+    public function allows(string $path, ?string $query): bool
     {
-        $this->targets[] = $inspectionTarget;
+        $this->received[] = [$path, $query];
 
         return $this->allowed;
     }

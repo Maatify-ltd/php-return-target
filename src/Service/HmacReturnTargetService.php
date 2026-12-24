@@ -16,7 +16,7 @@ use Maatify\SharedCommon\Contracts\ClockInterface;
  * Canonical public HMAC service composing target acceptance, Clock semantics, and the internal codec.
  *
  * The original target representation is signed and returned exactly as supplied. The
- * validator's decoded view is used only for security inspection and Host policy checks.
+ * validator's decoded path is used only for security inspection and Host policy checks.
  * Dependency and classified codec exceptions propagate according to the codec contract.
  */
 final class HmacReturnTargetService implements ReturnTargetServiceInterface
@@ -48,7 +48,7 @@ final class HmacReturnTargetService implements ReturnTargetServiceInterface
      */
     public function accepts(string $target): bool
     {
-        return $this->acceptedInspection($target) !== null;
+        return $this->isAccepted($target);
     }
 
     /**
@@ -59,7 +59,7 @@ final class HmacReturnTargetService implements ReturnTargetServiceInterface
      */
     public function issue(string $target): ?string
     {
-        if ($this->acceptedInspection($target) === null) {
+        if (! $this->isAccepted($target)) {
             return null;
         }
 
@@ -78,7 +78,7 @@ final class HmacReturnTargetService implements ReturnTargetServiceInterface
     public function verify(string $token): ?VerifiedReturnTargetDTO
     {
         $payload = $this->codec->verify($token, $this->clock->now()->getTimestamp());
-        if ($payload === null || $this->acceptedInspection($payload->target) === null) {
+        if ($payload === null || ! $this->isAccepted($payload->target)) {
             return null;
         }
 
@@ -89,21 +89,17 @@ final class HmacReturnTargetService implements ReturnTargetServiceInterface
     }
 
     /**
-     * Produces acceptance evidence through canonical validation first and an optional
-     * policy second. The policy is called once at most and receives only the validated
-     * inspection representation; this value never replaces the original target.
+     * Applies canonical validation first and the optional policy second. The policy is
+     * called at most once, with the single-decoded path and the exact original query.
      */
-    private function acceptedInspection(string $target): ?string
+    private function isAccepted(string $target): bool
     {
-        $inspectionTarget = $this->validator->inspect($target);
-        if ($inspectionTarget === null) {
-            return null;
+        $path = $this->validator->inspectPath($target);
+        if ($path === null) {
+            return false;
         }
 
-        if ($this->restrictionPolicy !== null && ! $this->restrictionPolicy->allows($inspectionTarget)) {
-            return null;
-        }
-
-        return $inspectionTarget;
+        return $this->restrictionPolicy === null
+            || $this->restrictionPolicy->allows($path, explode('?', $target, 2)[1] ?? null);
     }
 }

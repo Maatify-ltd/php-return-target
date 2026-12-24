@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maatify\ReturnTarget\Tests\Unit\Exception;
 
+use Maatify\Exceptions\Enum\ErrorCategoryEnum;
 use Maatify\Exceptions\Enum\ErrorCodeEnum;
 use Maatify\ReturnTarget\Exception\InvalidReturnTargetConfigurationException;
 use Maatify\ReturnTarget\Exception\ReturnTargetCryptoConfigurationException;
@@ -24,7 +25,10 @@ final class ReturnTargetExceptionContractTest extends TestCase
         );
 
         self::assertInstanceOf(ReturnTargetExceptionInterface::class, $exception);
-        self::assertSame(ErrorCodeEnum::INVALID_ARGUMENT, $exception->getErrorCode());
+        self::assertSame(ErrorCodeEnum::MAATIFY_ERROR, $exception->getErrorCode());
+        self::assertSame(ErrorCategoryEnum::SYSTEM, $exception->getCategory());
+        self::assertSame(500, $exception->getHttpStatus());
+        self::assertFalse($exception->isSafe());
         self::assertSame('invalid configuration', $exception->getMessage());
         self::assertSame(17, $exception->getCode());
         self::assertSame($previous, $exception->getPrevious());

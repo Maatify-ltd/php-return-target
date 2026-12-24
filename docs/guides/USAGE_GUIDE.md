@@ -17,7 +17,7 @@ The package does not own HTTP, routing, sessions, authentication, authorization,
 
 ## Public Construction Boundary
 
-Construct `HmacReturnTargetService` with `ReturnTargetConfig`, a Host-owned `KeyProviderInterface`, a Host-owned `ClockInterface`, and optionally a `ReturnTargetRestrictionPolicyInterface`. The optional policy is restrict-only: it can reject a canonically valid inspection target but cannot widen canonical safety validation.
+Construct `HmacReturnTargetService` with `ReturnTargetConfig`, a Host-owned `KeyProviderInterface`, a Host-owned `ClockInterface`, and optionally a `ReturnTargetRestrictionPolicyInterface`. The optional policy is restrict-only: it can reject a canonically valid target but cannot widen canonical safety validation.
 
 ## Inputs, Outputs, and Rejection Semantics
 
@@ -32,7 +32,7 @@ Construct `HmacReturnTargetService` with `ReturnTargetConfig`, a Host-owned `Key
 | --- | --- | --- |
 | Public service construction and token issue/verify, `null` handling, DTO and its JSON | [Basic workflow](#basic-workflow) | [`examples/basic_usage.php`](../../examples/basic_usage.php) |
 | Restrict-only policy and current-policy rejection | [Policy workflow](#policy-workflow) | [`examples/restriction_policy.php`](../../examples/restriction_policy.php) |
-| Exact target, query-encoded space, unsafe target, malformed token, and expiry rejection | [Rejection workflow](#rejection-workflow) and [Query targets containing spaces](#query-targets-containing-spaces) | [`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) |
+| Exact target, query-encoded space, unsafe target, malformed token, and expiry rejection | [Rejection workflow](#rejection-workflow) and [Query data](#query-data) | [`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) |
 | Audience isolation | [Rejection workflow](#rejection-workflow) | [`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) |
 | Key rotation owned by the Host | [Key rotation workflow](#key-rotation-workflow) | [`examples/key_rotation.php`](../../examples/key_rotation.php) |
 | Normal rejection versus exceptions | [Error handling workflow](#error-handling-workflow) | [`examples/error_handling.php`](../../examples/error_handling.php) |
@@ -77,7 +77,11 @@ Input → Public Call → Result → Boundary:
 3. **Result:** a policy can reject a target or a previously issued token when current policy no longer allows it; it cannot make an unsafe target acceptable.
 4. **Boundary:** policy rules remain Host-owned, while canonical target and token rules remain package-owned.
 
-[`examples/restriction_policy.php`](../../examples/restriction_policy.php) demonstrates this workflow through the Public API: it rejects a target the Host has not allowed, rejects a previously issued token after the policy changes, shows the policy receives the single-decoded inspection form, and shows that a policy allowing everything still cannot make an unsafe target acceptable. The external Consumer Verification Harness separately proves the same consumer boundary; it is verification evidence, not a consumer example.
+The policy implements `allows(string $path, ?string $query): bool`. Match routes on `$path`, which is already decoded once; do not decode it again. `$query` is still percent-encoded, so pass it to a query parser such as `parse_str()` instead of searching its text. It is `null` when the target has no query.
+
+**Migrating from `1.0.0-rc.4`:** the policy method was `allows(string $inspectionTarget): bool`, with the path and the query decoded and joined. Change the signature, use `$path` where the policy matched the path, and parse `$query` where it matched the query.
+
+[`examples/restriction_policy.php`](../../examples/restriction_policy.php) demonstrates this workflow through the Public API: it rejects a target the Host has not allowed, rejects a previously issued token after the policy changes, shows the policy receives the path decoded once and the exact original query, and shows that a policy allowing everything still cannot make an unsafe target acceptable. The external Consumer Verification Harness separately proves the same consumer boundary; it is verification evidence, not a consumer example.
 
 ## Rejection Workflow
 
@@ -112,9 +116,9 @@ Input → Public Call → Result → Boundary:
 
 [`examples/error_handling.php`](../../examples/error_handling.php) triggers each case and shows the difference.
 
-## Query Targets Containing Spaces
+## Query Data
 
-A target whose query contains a percent-encoded space, such as `/search?q=two%20words`, is accepted by the canonical service. The same encoded space in the path, such as `/p%20x?q=1`, and any raw space anywhere are rejected. A `+` stays a literal `+`. `verify()` returns the exact original representation (`/search?q=two%20words`); it is never rewritten to a decoded or `+` form. A restriction policy sees the single-decoded inspection form (`/search?q=two words`) once per evaluation. This behavior is available in `v1.0.0-rc.2`; the previous release `v1.0.0-rc.1` rejected such targets.
+The query of a target is data. A percent-encoded space (`/search?q=two%20words`), `#` (`/s?q=c%23`), backslash, or nested encoded target (`/login?next=%2Fs%3Fq%3Da%2520b`) is accepted, and so are raw brackets (`/orders?filter[status]=open`). An escaped control character, such as `%0A`, is rejected. The path is stricter: the same encoded space in the path, such as `/p%20x?q=1`, is rejected. A raw space or a raw `#` is rejected anywhere. A `+` stays a literal `+`. `verify()` returns the exact original representation; it is never rewritten to a decoded or `+` form. `1.0.0-rc.4` accepts the encoded space but rejects the other query examples above.
 
 [`examples/validation_and_expiry.php`](../../examples/validation_and_expiry.php) issues and verifies a target containing `q=two%20words` and checks that verification returns the exact encoded target. See [Running the Examples](#running-the-examples).
 
