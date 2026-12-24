@@ -49,6 +49,7 @@ final class HmacReturnTargetTokenCodec
      */
     public function __construct(
         private readonly ReturnTargetConfig $config,
+        #[\SensitiveParameter]
         private readonly KeyProviderInterface $keyProvider,
     ) {
         $this->keyPolicy = new StrictSingleActiveKeyPolicy();
@@ -195,7 +196,7 @@ final class HmacReturnTargetTokenCodec
      *
      * @throws ReturnTargetCryptoConfigurationException with the HKDF failure as previous.
      */
-    private function deriveSigningKey(string $rootKey): string
+    private function deriveSigningKey(#[\SensitiveParameter] string $rootKey): string
     {
         try {
             return $this->hkdfService->deriveKey(

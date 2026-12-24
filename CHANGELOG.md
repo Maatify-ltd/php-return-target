@@ -14,6 +14,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - CI verifies that the actual PHP interpreter is a Stable release of the expected minor and records its version, and no longer applies PHP security patch floors or per-patch security evidence (`DEC-008`, superseding `DEC-007`). The project that runs PHP owns its interpreter security policy. No change to the public API, runtime behavior, `require.php` (`^8.4`), or dependencies.
 - Git and Composer archives no longer ship development-governance assets (`AGENTS.md`, `.agents/`, and `docs/php-engineering-standards/`), and release and published artifact verification reject them. They stay in the repository. Retained decision records link to the pinned standards on GitHub.
 
+### Security
+
+- The key provider and root key parameters of the canonical service and its internal codec are now marked with PHP's native `#[\SensitiveParameter]`, so PHP redacts them in exception and error traces. A Host `KeyProviderInterface` implementation must mark its own secret parameters, because PHP does not inherit the attribute.
+- Require `maatify/crypto` `^1.0.1` instead of `^1.0`, which excludes the version affected by [GHSA-wp66-4j56-266h](https://github.com/Maatify/crypto/security/advisories/GHSA-wp66-4j56-266h). No change to the public API signatures, the token format, or the cryptography.
+
 ## [1.0.0-rc.4] - 2026-12-11
 
 ### Changed

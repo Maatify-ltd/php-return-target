@@ -3,7 +3,7 @@
     "description": "Development-only external consumer verification for php-return-target.",
     "type": "project",
     "require": {
-        "maatify/crypto": "^1.0",
+        "maatify/crypto": "^1.0.1",
         "maatify/php-return-target": "*",
         "maatify/shared-common": "^1.0"
     },

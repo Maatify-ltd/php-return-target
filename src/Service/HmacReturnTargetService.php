@@ -33,6 +33,7 @@ final class HmacReturnTargetService implements ReturnTargetServiceInterface
      */
     public function __construct(
         private readonly ReturnTargetConfig $config,
+        #[\SensitiveParameter]
         KeyProviderInterface $keyProvider,
         private readonly ClockInterface $clock,
         private readonly ?ReturnTargetRestrictionPolicyInterface $restrictionPolicy = null,
