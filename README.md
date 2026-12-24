@@ -9,7 +9,7 @@
 </picture>
 
 [![Status](https://img.shields.io/badge/Status-Release%20Candidate-blue)](CHANGELOG.md)
-[![Version](https://img.shields.io/badge/Version-1.0.0--rc.4-blue)](CHANGELOG.md#100-rc4---2026-12-11)
+[![Version](https://img.shields.io/badge/Version-1.0.0--rc.5-blue)](CHANGELOG.md#100-rc5)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.4-8892BF)](composer.json)
 [![License](https://img.shields.io/badge/License-Proprietary-green)](LICENSE)
 [![PHPStan](https://img.shields.io/badge/PHPStan-Level%20Max-4E8CAE)](phpstan.neon)
@@ -18,12 +18,12 @@
 [![Monthly Downloads](https://img.shields.io/packagist/dm/maatify/php-return-target)](https://packagist.org/packages/maatify/php-return-target)
 [![Total Downloads](https://img.shields.io/packagist/dt/maatify/php-return-target)](https://packagist.org/packages/maatify/php-return-target)
 [![Maatify Ecosystem](https://img.shields.io/badge/Maatify-Ecosystem-blueviolet)](https://github.com/Maatify-ltd)
-[![Install](https://img.shields.io/badge/Install-1.0.0--rc.4%40RC-blue)](#installation)
+[![Install](https://img.shields.io/badge/Install-1.0.0--rc.5%40RC-blue)](#installation)
 
 [![Usage Guide](https://img.shields.io/badge/Usage%20Guide-current-blue)](docs/guides/USAGE_GUIDE.md)
 [![Examples](https://img.shields.io/badge/Examples-maintained-blue)](examples/)
 [![Package Reference](https://img.shields.io/badge/Package%20Reference-canonical-blue)](RETURN_TARGET_PACKAGE_REFERENCE.md)
-[![Changelog](https://img.shields.io/badge/Changelog-1.0.0--rc.4-blue)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-1.0.0--rc.5-blue)](CHANGELOG.md)
 [![Security Policy](https://img.shields.io/badge/Security%20Policy-current-blue)](SECURITY.md)
 [![Contributing Guide](https://img.shields.io/badge/Contributing%20Guide-current-blue)](CONTRIBUTING.md)
 
@@ -33,11 +33,13 @@ Stateless signed internal return-target handling for framework-agnostic PHP appl
 
 ---
 
-## Release Status
+## Status at Qualification
 
-**Current release — `1.0.0-rc.4` (Release Candidate)**
+**Release artifact target — `1.0.0-rc.5` (Release Candidate)**
 
-[`1.0.0-rc.4`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.4) is published on Packagist as a Release Candidate; see the [GitHub release](https://github.com/Maatify-ltd/php-return-target/releases/tag/v1.0.0-rc.4) and the [CHANGELOG](CHANGELOG.md#100-rc4---2026-12-11). No Stable release or Stable support line exists.
+This section records the release state when this artifact was qualified, and it does not change after publication. At qualification, `1.0.0-rc.5` is unpublished. At qualification, [`1.0.0-rc.4`](https://packagist.org/packages/maatify/php-return-target#v1.0.0-rc.4) is the published Release Candidate on Packagist, and no Stable release or Stable support line exists. For the current release state, see [Packagist](https://packagist.org/packages/maatify/php-return-target) and the [README on main](https://github.com/Maatify-ltd/php-return-target/blob/main/README.md).
+
+This release has breaking changes for `1.0.0-rc.4` consumers. Read the [CHANGELOG](CHANGELOG.md#100-rc5) and the [migration note](docs/guides/USAGE_GUIDE.md#policy-workflow) before upgrading.
 
 ## Key Features
 
@@ -60,13 +62,13 @@ Composer eligibility is not verified support, and it is not a security certifica
 
 ## Installation
 
-Install the published Release Candidate through Packagist:
+After publication, install this exact artifact through Packagist:
 
 ```shell
-composer require maatify/php-return-target:1.0.0-rc.4@RC
+composer require maatify/php-return-target:1.0.0-rc.5@RC
 ```
 
-Earlier Release Candidates are listed in the [CHANGELOG](CHANGELOG.md).
+For the published `rc.4` at qualification, see its [version-specific README](https://github.com/Maatify-ltd/php-return-target/blob/v1.0.0-rc.4/README.md).
 
 ## Quick Usage
 
