@@ -79,7 +79,7 @@ Input → Public Call → Result → Boundary:
 
 The policy implements `allows(string $path, ?string $query): bool`. Match routes on `$path`, which is already decoded once; do not decode it again. `$query` is still percent-encoded, so pass it to a query parser such as `parse_str()` instead of searching its text. It is `null` when the target has no query.
 
-**Migrating from `1.0.0-rc.4`:** the policy method was `allows(string $inspectionTarget): bool`, with the path and the query decoded and joined. Change the signature, use `$path` where the policy matched the path, and parse `$query` where it matched the query.
+**Migrating from `1.0.0-rc.4`:** the policy method was `allows(string $inspectionTarget): bool`, with the path and the query decoded and joined. Change the signature, use `$path` where the policy matched the path, and parse `$query` where it matched the query. The token format does not change, but `verify()` applies the current policy: a token issued by `1.0.0-rc.4` returns `null` when the corrected policy rejects its target, even if the old policy allowed it. Handle that `null` as any other normal rejection.
 
 [`examples/restriction_policy.php`](../../examples/restriction_policy.php) demonstrates this workflow through the Public API: it rejects a target the Host has not allowed, rejects a previously issued token after the policy changes, shows the policy receives the path decoded once and the exact original query, and shows that a policy allowing everything still cannot make an unsafe target acceptable. The external Consumer Verification Harness separately proves the same consumer boundary; it is verification evidence, not a consumer example.
 

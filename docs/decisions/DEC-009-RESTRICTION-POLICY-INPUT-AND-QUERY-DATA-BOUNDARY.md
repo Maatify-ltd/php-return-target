@@ -60,7 +60,7 @@ Every other decision of [DEC-004](DEC-004-QUERY-SPACE-BOUNDARY-SUPERSESSION.md),
 ## Consequences
 
 - This is a breaking change for `1.0.0-rc.4` consumers. Every Host policy must adopt the new signature; PHP reports the old one as a fatal error. Hosts that catch `InvalidArgumentMaatifyException`, or read `INVALID_ARGUMENT` or HTTP 400, for a configuration failure must change that handling.
-- Every target that `1.0.0-rc.4` canonical validation accepted stays accepted, and the token format does not change.
+- Every target that `1.0.0-rc.4` canonical validation accepted still passes canonical validation, and the token wire format and cryptography do not change. Final acceptance still depends on the normal verification conditions and the current Host policy, so a corrected policy can reject a token issued by `1.0.0-rc.4`. No compatibility layer preserves such a token.
 - Newly accepted queries reach Host policies and redirects. A Host that decodes or rewrites a verified target owns its re-validation, as before.
 - A decoded path does not distinguish `%2F` from `/`, as before.
 - Published release candidates keep their recorded contract.
